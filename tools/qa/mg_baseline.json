@@ -5,11 +5,7 @@
       "A0.4.4_never_visible"
     ],
     "ball_brawl": [
-      "A0.4.1_no_results",
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "balloon_fest": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.1_no_results"
     ],
     "bandit_town": [
       "A0.4.4_never_visible"
@@ -17,28 +13,14 @@
     "boss_rush": [
       "A0.4.1_no_results"
     ],
-    "bottle_juggler": [
-      "A0.4.6_kills_gt_spawned"
-    ],
     "coaster": [
-      "A0.4.2_first_target_bearing",
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.2_first_target_bearing"
     ],
     "color_lock": [
-      "A0.4.1_no_results",
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "drone_swarm": [
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "echo_panels": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.1_no_results"
     ],
     "fishing_hole": [
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "fun_bumper_derby": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.4_never_visible"
     ],
     "fun_colosseum": [
       "A0.4.2_first_target_bearing"
@@ -47,38 +29,23 @@
       "A0.4.2_first_target_bearing"
     ],
     "fun_dino_safari": [
-      "A0.4.1_errors: fire: orbMat.setHex is not a function"
+      "A0.4.4_never_visible"
     ],
     "fun_final_fantasy": [
       "A0.4.1_no_results"
     ],
-    "fun_ghost_hunters": [
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "fun_hoverbike_highway": [
-      "A0.4.1_errors: b.tgt.damage is not a function"
-    ],
     "fun_inspection": [
       "A0.4.1_no_results"
     ],
-    "fun_kaiju": [
-      "A0.4.1_errors: _simulate: st.damage is not a function",
-      "A0.4.1_no_results",
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "fun_master_zombie": [
-      "A0.4.4_never_visible"
-    ],
     "fun_orbital_breach": [
-      "A0.4.1_errors: _simulate: weldingTarget.coreMat.setHex is not a function",
       "A0.4.2_first_target_bearing"
     ],
     "fun_pinball_arena": [
       "A0.4.4_never_visible"
     ],
     "fun_prophunt": [
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.2_first_target_bearing",
+      "A0.4.4_never_visible"
     ],
     "fun_toy_war": [
       "A0.4.2_first_target_bearing",
@@ -94,22 +61,12 @@
     "mansion_raid": [
       "A0.4.4_never_visible"
     ],
-    "number_crunch": [
-      "A0.4.6_kills_gt_spawned"
-    ],
     "outlaw_pursuit": [
       "A0.4.2_first_target_bearing",
-      "A0.4.4_never_visible",
       "A0.4.6_zero_score_from_hits"
     ],
     "quickdraw": [
       "A0.4.1_no_results"
-    ],
-    "range_day": [
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "safe_cracker": [
-      "A0.4.6_kills_gt_spawned"
     ],
     "skeet": [
       "A0.4.2_first_target_bearing"
@@ -118,55 +75,23 @@
       "A0.4.2_spawn_in_collider",
       "A0.4.4_never_visible"
     ],
-    "sr_chase": [
-      "A0.4.6_kills_gt_spawned",
-      "A0.4.6_zero_score_from_hits"
-    ],
-    "sr_freefall": [
-      "A0.4.6_kills_gt_spawned"
-    ],
     "sr_gauntlet": [
       "A0.4.1_no_results",
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned",
-      "A0.4.6_zero_score_from_hits"
-    ],
-    "sr_hydra_dragon": [
-      "A0.4.2_first_target_bearing",
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.4_never_visible"
     ],
     "sr_last50": [
       "A0.4.2_first_target_bearing",
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned",
-      "A0.4.6_zero_score_from_hits"
-    ],
-    "sr_ninja": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.4_never_visible"
     ],
     "sr_outposts": [
       "A0.4.2_first_target_bearing",
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned",
-      "A0.4.6_zero_score_from_hits"
-    ],
-    "sr_skysnipers": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.4_never_visible"
     ],
     "sr_splitter": [
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned",
-      "A0.4.6_zero_score_from_hits"
+      "A0.4.4_never_visible"
     ],
     "starfall_shield": [
-      "A0.4.4_never_visible",
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "switchyard": [
-      "A0.4.6_kills_gt_spawned"
-    ],
-    "temple_run": [
-      "A0.4.6_kills_gt_spawned"
+      "A0.4.4_never_visible"
     ]
   },
   "bounds": {

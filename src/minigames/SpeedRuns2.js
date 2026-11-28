@@ -336,7 +336,7 @@
                     return { fig: occ, hp: 6, alive: true, role: ['DRIVER', 'SHOTGUN', 'REAR-L', 'REAR-R'][oi] };
                 });
                 const allHits = m.hit.concat(m.wheelHits, ...occupants.map((o) => o.fig.hit));
-                const tg = S.addTarget({ mesh: m.g, hitMeshes: allHits, pos: R.curve.getPointAt(u), life: 0, appear: 'none', inT: 0.01, death: 'tumble', deathColor: 0xf97316, bonus: true });
+                const tg = S.addTarget({ mesh: m.g, hitMeshes: allHits, pos: R.curve.getPointAt(u), life: 0, appear: 'none', inT: 0.01, death: 'tumble', deathColor: 0xf97316 });
                 tg.u = u; tg.hpLeft = 90; tg.maxHp = 90; tg.occupants = occupants; tg.occAlive = 4;
                 tg.wheels = m.wheels; tg.tires = [2, 2, 2, 2]; tg.blownCount = 0; tg.speedMult = 1.0; tg.wobbleT = 0;
                 tg.speed = 21 + i * 1.4; tg.fireT = 2 + i; tg.name = ['VAN DER ROOK', 'SLY MARGO', 'TWO-TONE TEX'][i];
@@ -469,7 +469,7 @@
                 const shave = ent.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
                 S.data.timeShaved = (S.data.timeShaved || 0) + shave;
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.35, rateJitter: 0.05 });
@@ -697,7 +697,7 @@
             // Register Pilot Seat as dedicated Target linked to Plane!
             S.data.planes = [0, 1, 2].map((i) => {
                 const m = planeMesh([0x7f1d1d, 0x1e3a8a, 0x3f3f46][i]);
-                const planeTg = S.addTarget({ mesh: m.g, hitMeshes: m.armorHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+                const planeTg = S.addTarget({ mesh: m.g, hitMeshes: m.armorHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none' });
                 const pilotTg = S.addTarget({ mesh: new THREE.Group(), hitMeshes: m.pilotHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
                 pilotTg.isPilotSeat = true; pilotTg.parentPlane = planeTg;
                 Object.assign(planeTg, {
@@ -784,7 +784,7 @@
             if (ent && ent.alive && ent.isChronoCrystal) {
                 const shave = ent.shaveSec || 2.0;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.4, rateJitter: 0.05 });
@@ -969,8 +969,8 @@
                 fig.parts.armL.rotation.z = -1.35; fig.parts.armR.rotation.z = 1.35;
                 fig.root.rotation.order = 'YXZ';
                 fig.root.rotation.x = -1.15;
-                const a = i / FOES * TAU, r = 11 + (i % 4) * 6;
-                const tg = S.addTarget({ mesh: fig.root, hitMeshes: fig.hit, pos: V(Math.cos(a) * r, START_ALT - 22 + (i % 5) * 11, Math.sin(a) * r), life: 0, appear: 'none', inT: 0.01, death: 'fall', deathColor: col, hp: 2, bonus: true });
+                const a = i / FOES * TAU - Math.PI / 2, r = 11 + (i % 4) * 6;
+                const tg = S.addTarget({ mesh: fig.root, hitMeshes: fig.hit, pos: V(Math.cos(a) * r, START_ALT - 22 + (i % 5) * 11, Math.sin(a) * r), life: 0, appear: 'none', inT: 0.01, death: 'fall', deathColor: col, hp: 2 });
                 tg.root.rotation.order = 'YXZ';
                 Object.assign(tg, { foe: true, col, tipL, tipR, rel: V(Math.cos(a) * r, -22 + (i % 5) * 11, Math.sin(a) * r), angle: a, rad: r, spinRate: (i % 2 ? 1 : -1) * (0.45 + (i % 3) * 0.12), strafeT: 4 + i * 0.7, rollT: 0, fireT: 2 + Math.random() * 2.5, hpLeft: 2, body: fig.root });
                 S.data.foes.push(tg);
@@ -1053,7 +1053,7 @@
             if (ent && ent.alive && ent.isChronoCrystal) {
                 const shave = ent.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.38, rateJitter: 0.05 });

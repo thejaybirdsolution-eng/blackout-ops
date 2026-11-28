@@ -283,6 +283,7 @@
 
     /* ------------------------------------------------------------ targets */
     let nextTargetId = 1;
+    const _GUARD_FAIL = Symbol('guard_fail');
     /**
      * A shootable minigame object. Lifecycle: in (appear anim) → hold → out
      * (disappear anim) → removed. Shooting it plays a death animation.
@@ -298,6 +299,7 @@
             this.points = o.points ?? 100;
             this.penalty = o.penalty || 0;            // >0 = shooting it costs points
             this.bonus = !!o.bonus;                    // optional extra, never breaks combo when missed
+            this.noExpirePenalty = !!o.noExpirePenalty;
             this.hp = o.hp || 1;
             this.maxHp = this.hp;
             this.ringRadius = o.ringRadius || 0;       // >0 = bullseye scoring on the face
@@ -327,10 +329,6 @@
             this.pivot = new THREE.Group();
             this.root.add(this.pivot);
             if (o.mesh) this.pivot.add(o.mesh);
-            this.basePos = o.pos.clone();
-            this.root.position.copy(this.basePos);
-            if (o.yaw !== undefined) this.root.rotation.y = o.yaw;
-            if (o.faceCamera) this.faceCamera = true;
 
             this.hitMeshes = [];
             const hm = o.hitMeshes || (o.mesh ? collectMeshes(o.mesh) : []);
@@ -339,6 +337,22 @@
                 if (!m.userData.hitbox) m.userData.hitbox = 'torso';
                 this.hitMeshes.push(m);
             }
+            this._centerLocal = this.ringCenter;
+            if (!o.ringCenter && (this.hitMeshes.length || o.mesh)) {
+                this.root.updateMatrixWorld(true);
+                const box = new THREE.Box3();
+                if (this.hitMeshes.length) {
+                    for (const m of this.hitMeshes) box.expandByObject(m);
+                } else {
+                    box.setFromObject(o.mesh);
+                }
+                if (!box.isEmpty()) this._centerLocal = box.getCenter(new THREE.Vector3());
+            }
+
+            this.basePos = o.pos.clone();
+            this.root.position.copy(this.basePos);
+            if (o.yaw !== undefined) this.root.rotation.y = o.yaw;
+            if (o.faceCamera) this.faceCamera = true;
             this._offset = new THREE.Vector3();
             this._applyAnim(0, true);
             ctx.scene.add(this.root);
@@ -348,7 +362,14 @@
         get tAlive() { return this.age; }
 
         worldCenter(out = new THREE.Vector3()) {
-            return out.copy(this.ringCenter).applyMatrix4(this.pivot.matrixWorld);
+            return out.copy(this._centerLocal || this.ringCenter).applyMatrix4(this.pivot.matrixWorld);
+        }
+
+        /** Apply direct/ability damage routed through Session.hitTarget. */
+        damage(amount, info) {
+            if (!this.alive) return false;
+            const amt = (typeof amount === 'number' && amount > 0) ? amount : 1;
+            return this.ctx.hitTarget(this, Object.assign({ pt: this.worldCenter() }, info || {}, { dmg: amt, _directDamage: true }));
         }
 
         _applyAnim(p, entering) {
@@ -380,8 +401,7 @@
                 this.root.updateMatrixWorld(true);
                 return;
             }
-            if (this.motion) {
-                this.motion(this, this.age, this._offset);
+            if (this.motion && this.ctx.rt._guardTarget(this, 'motion', this, this.age, this._offset) !== _GUARD_FAIL) {
                 this.root.position.copy(this.basePos).add(this._offset);
             }
             if (this.faceCamera && BO.App && BO.App.worldCamera) {
@@ -402,11 +422,11 @@
                     this.alive = false;
                     this.expired = true;
                     this.ctx._onExpire(this);
-                    if (this.onExpire) this.onExpire(this);
+                    if (this.onExpire) this.ctx.rt._guardTarget(this, 'onExpire', this);
                     this.remove();
                 }
             }
-            if (this.onTick) this.onTick(this, dt);
+            if (this.onTick) this.ctx.rt._guardTarget(this, 'onTick', this, dt);
             this.root.updateMatrixWorld(true);
         }
 
@@ -429,7 +449,7 @@
             } else {
                 BO.FX.spawnParticles(c, 8, this.deathColor, 3.5, 9, 0.4, 0.8);
             }
-            if (this.onKill) this.onKill(this, info);
+            if (this.onKill) this.ctx.rt._guardTarget(this, 'onKill', this, info);
         }
 
         _animateDeath(dt) {
@@ -494,17 +514,26 @@
             this.hits = 0;
             this.kills = 0;
             this.spawned = 0;
+            this.bonusSpawned = 0;
+            this.penaltySpawned = 0;
+            this.bonusKills = 0;
+            this.penaltyHits = 0;
             this.expired = 0;
             this.bullseyes = 0;
             this.headshots = 0;
-            this.penalties = 0;
             this.combo = 0;
             this.maxCombo = 0;
             this.timeline = [];
             this.updaters = [];
             this.props = [];
             this.data = {};
+            this._disabledHooks = new Set();
+            this._loggedErrors = new Set();
+            this._integrityViolations = [];
         }
+
+        get penalties() { return this.penaltyHits; }
+        set penalties(v) { this.penaltyHits = v; }
 
         get k() { return this.duration ? clamp01(this.t / this.duration) : 0; }
         get comboMult() { return Math.min(4, 1 + Math.floor(this.combo / 5) * 0.5); }
@@ -515,8 +544,57 @@
         addTarget(o) {
             const tg = new Target(this, o);
             this.targets.push(tg);
-            if (!tg.penalty && !tg.bonus) this.spawned++;
+            if (tg.penalty) this.penaltySpawned++;
+            else if (tg.bonus) this.bonusSpawned++;
+            else this.spawned++;
             return tg;
+        }
+
+        /** Register a custom shootable or countable entity outside Session.addTarget. */
+        registerTarget(obj, opts = {}) {
+            const ent = opts.entity || obj || {};
+            const isPenalty = !!opts.penalty || !!ent.penalty;
+            const isBonus = !isPenalty && (!!opts.bonus || !!ent.bonus);
+            if (isPenalty) {
+                if (typeof opts.penalty === 'number') ent.penalty = opts.penalty;
+                else if (!ent.penalty) ent.penalty = 1;
+                this.penaltySpawned++;
+            } else if (isBonus) {
+                ent.bonus = true;
+                this.bonusSpawned++;
+            } else if (opts.countable !== false) {
+                this.spawned++;
+            }
+            ent._mgRegistered = true;
+            const root = opts.mesh || (obj && (obj.isObject3D ? obj : obj.mesh || obj.root));
+            if (root && typeof root.traverse === 'function') {
+                const hm = opts.hitMeshes || null;
+                if (hm) {
+                    for (const m of hm) {
+                        if (!m) continue;
+                        m.userData.entity = ent;
+                        if (!m.userData.hitbox) m.userData.hitbox = opts.hitbox || 'torso';
+                    }
+                } else if (root.isMesh) {
+                    root.userData.entity = ent;
+                    if (!root.userData.hitbox) root.userData.hitbox = opts.hitbox || 'torso';
+                } else {
+                    root.traverse((o) => {
+                        if (o.isMesh && !o.userData.noHit) {
+                            o.userData.entity = ent;
+                            if (!o.userData.hitbox) o.userData.hitbox = opts.hitbox || 'torso';
+                        }
+                    });
+                }
+            }
+            return ent;
+        }
+
+        /** Increment the matching kill counter for a custom-handled target. */
+        recordKill(ent) {
+            if (ent && ent.penalty) { this.penaltyHits++; return; }
+            if (ent && ent.bonus) { this.bonusKills++; return; }
+            this.kills++;
         }
 
         /** Each-frame callback for scenery animation. Return false to drop it. */
@@ -584,9 +662,9 @@
         /** Standard scoring for a target hit. Returns true if it died. */
         hitTarget(tg, info) {
             if (!tg.alive) return false;
-            const P = BO.Player;
+            info = info || {};
             if (tg.penalty) {
-                this.penalties++;
+                this.penaltyHits++;
                 tg.kill(info);
                 this.award(-tg.penalty, info.pt, tg.penaltyLabel || 'PENALTY', '#f87171');
                 this.breakCombo('FRIENDLY HIT');
@@ -594,14 +672,16 @@
                 this.rt.flashScreen('rgba(220,38,38,0.28)');
                 return true;
             }
-            this.hits++;
-            if (tg.hp > 1) {
-                tg.hp -= 1;
-                if (tg.onDamage) tg.onDamage(tg, info);
+            if (!info._directDamage) this.hits++;
+            const stepDmg = (info._directDamage && typeof info.dmg === 'number' && info.dmg > 0) ? info.dmg : 1;
+            if (tg.hp > stepDmg) {
+                tg.hp -= stepDmg;
+                if (tg.onDamage) this.rt._guardTarget(tg, 'onDamage', tg, info);
                 SFX.ding(1.4);
                 this.award(10, info.pt, '', '#cbd5e1');
                 return false;
             }
+            tg.hp = 0;
             let pts = tg.points;
             let label = '';
             let col = '#fde68a';
@@ -628,7 +708,7 @@
                 BO.Juice?.shake?.(0.065);
             }
             this.bumpCombo();
-            this.kills++;
+            this.recordKill(tg);
             const mult = this.comboMult;
             pts = Math.round(pts * mult);
             if (mult > 1) label += (label ? ' ' : '') + 'x' + mult.toFixed(1).replace('.0', '');
@@ -639,7 +719,7 @@
         }
 
         _onExpire(tg) {
-            if (tg.penalty || tg.bonus || this.rt.state !== 'running') return;
+            if (tg.penalty || tg.bonus || tg.noExpirePenalty || this.rt.state !== 'running') return;
             this.expired++;
             this.breakCombo('TOO SLOW');
         }
@@ -890,13 +970,47 @@
         }
 
         /* ------------------------------------------------------------- input */
+        _guard(hookName, fn, thisArg, ...args) {
+            const S = this.session;
+            if (S && S._disabledHooks && S._disabledHooks.has(hookName)) return _GUARD_FAIL;
+            try {
+                return fn.apply(thisArg, args);
+            } catch (err) {
+                const id = (this.def && this.def.id) || 'unknown';
+                if (S && S._disabledHooks) S._disabledHooks.add(hookName);
+                if (!S || !S._loggedErrors || !S._loggedErrors.has(hookName)) {
+                    if (S && S._loggedErrors) S._loggedErrors.add(hookName);
+                    console.error(`[Minigames:${id}] ${hookName} failed and was disabled:`, err);
+                }
+                return _GUARD_FAIL;
+            }
+        }
+
+        _guardTarget(tg, prop, ...args) {
+            const fn = tg && tg[prop];
+            if (typeof fn !== 'function') return undefined;
+            try {
+                return fn.apply(tg, args);
+            } catch (err) {
+                const S = this.session;
+                const id = (this.def && this.def.id) || 'unknown';
+                const errKey = 'target:' + prop;
+                tg[prop] = null;
+                if (!S || !S._loggedErrors || !S._loggedErrors.has(errKey)) {
+                    if (S && S._loggedErrors) S._loggedErrors.add(errKey);
+                    console.error(`[Minigames:${id}] ${errKey} failed and was disabled:`, err);
+                }
+                return _GUARD_FAIL;
+            }
+        }
+
         /** Called by CombatSystem after a round is spent. */
         onShotFired() {
             if (!this.session || this.state !== 'running') return;
             this._resolvePendingShot();
             this.session.shots++;
             this.pendingShot = { hit: false };
-            if (this.def.onShot) { try { this.def.onShot(this.session, this.lib); } catch (e) { console.error('[Minigames] onShot', e); } }
+            if (this.def.onShot) this._guard('onShot', this.def.onShot, this.def, this.session, this.lib);
         }
 
         /** CombatSystem asks before playing the normal gunshot; true = the minigame made its own sound. */
@@ -945,8 +1059,8 @@
             }
             if (this.pendingShot) this.pendingShot.hit = true;
             if (this.def.onHit) {
-                const r = this.def.onHit(S, ent, info, this.lib);
-                if (r !== undefined) {
+                const r = this._guard('onHit', this.def.onHit, this.def, S, ent, info, this.lib);
+                if (r !== undefined && r !== _GUARD_FAIL) {
                     // Custom-scored courses still get the sampled impact when their target dies.
                     if (r === true && ent.mgTarget) BO.MinigameFeel?.onKill(ent, info, this.def, '');
                     return r;
@@ -957,13 +1071,13 @@
         }
 
         _onExplode(pos, rad, dmg, isFlash, stunDur, wid) {
-            if (this.def && this.def.onExplode) this.def.onExplode(this.session, pos, rad, dmg, isFlash, stunDur, wid);
+            if (this.def && this.def.onExplode) this._guard('onExplode', this.def.onExplode, this.def, this.session, pos, rad, dmg, isFlash, stunDur, wid);
         }
 
         /** Keys during play. Returns true when consumed. */
         handleGameKey(code, kb, firstDown) {
             if (!this.active) return false;
-            if (this.def.onKey && firstDown && this.def.onKey(this.session, code, this.lib)) return true;
+            if (this.def.onKey && firstDown && this._guard('onKey', this.def.onKey, this.def, this.session, code, this.lib) === true) return true;
             if (this.def.keepEquipment) {
                 return code === kb.armory || code === kb.exfil;
             }
@@ -986,7 +1100,7 @@
         /** Before Player.update: drives rail vehicles so the camera never lags. */
         preUpdate(dt) {
             if (!this.active || !this.session) return;
-            if (this.def.preUpdate) this.def.preUpdate(this.session, dt, this.lib, this.state);
+            if (this.def.preUpdate) this._guard('preUpdate', this.def.preUpdate, this.def, this.session, dt, this.lib, this.state);
         }
 
         update(dt) {
@@ -1028,7 +1142,7 @@
             if (def.onMelee) {
                 if (P.meleeTimer > 0 && !S.data._meleeFired) {
                     S.data._meleeFired = true;
-                    def.onMelee(S, this.lib);
+                    this._guard('onMelee', def.onMelee, def, S, this.lib);
                 } else if (P.meleeTimer <= 0) {
                     S.data._meleeFired = false;
                 }
@@ -1053,13 +1167,15 @@
                 }
                 if (this.countdown <= 0) {
                     this.state = 'running';
-                    if (def.onGo) def.onGo(S, this.lib);
+                    if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
                 }
             } else if (this.state === 'running') {
                 S.t += dt;
                 while (S.eventCursor < S.events.length && S.events[S.eventCursor].t <= S.t) {
                     const ev = S.events[S.eventCursor++];
-                    try { ev.fn(S, this.lib); } catch (err) { console.error('[Minigames] event', err); }
+                    try { ev.fn(S, this.lib); } catch (err) {
+                        console.error(`[Minigames:${def.id}] event failed:`, err);
+                    }
                 }
                 const sec = Math.floor(S.t);
                 if (S.timeline.length <= sec) S.timeline.push(S.score);
@@ -1073,7 +1189,7 @@
                 }
             }
 
-            if (def.update) def.update(S, dt, this.lib, this.state);
+            if (def.update) this._guard('update', def.update, def, S, dt, this.lib, this.state);
 
             // Targets + scenery.
             const pool = S.hitPool || (S.hitPool = []);
@@ -1085,9 +1201,16 @@
                 if (tg.alive) for (const m of tg.hitMeshes) pool.push(m);
             }
             for (let i = S.updaters.length - 1; i >= 0; i--) {
-                if (S.updaters[i](dt, S) === false) S.updaters.splice(i, 1);
+                let keep = false;
+                try {
+                    keep = S.updaters[i](dt, S) !== false;
+                } catch (err) {
+                    console.error(`[Minigames:${def.id}] animate updater failed and was disabled:`, err);
+                    keep = false;
+                }
+                if (!keep) S.updaters.splice(i, 1);
             }
-            if (def.extraTargets) def.extraTargets(S, pool);
+            if (def.extraTargets) this._guard('extraTargets', def.extraTargets, def, S, pool);
             BO.Combat.setTargetPool(pool);
 
             S.displayScore += (S.score - S.displayScore) * Math.min(1, dt * 10);
@@ -1178,6 +1301,10 @@
             this._countT = 0;
             document.body.classList.add('mg-playing');
             if (def.cat === 'boss') this.hud.scoreLbl.textContent = 'BOSSES';
+            if (def.resultTargets === false) {
+                const tgRow = this.hud.tg && this.hud.tg.closest('.mg-stat-row');
+                if (tgRow) tgRow.style.display = 'none';
+            }
         }
 
         _hideHud() {
@@ -1221,12 +1348,13 @@
             h.comboN.textContent = S.combo;
             h.comboFill.style.width = (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%';
             h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
-            h.acc.textContent = S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—';
+            h.acc.textContent = S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—';
             h.tg.textContent = def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned;
             h.intensity.style.width = (S.k * 100).toFixed(0) + '%';
             if (def.hud) {
-                const html = def.hud(S, this.lib, this.state);
-                if (html !== h._lastExtra) { h.extra.innerHTML = html || ''; h._lastExtra = html; }
+                const html = this._guard('hud', def.hud, def, S, this.lib, this.state);
+                const safeHtml = html === _GUARD_FAIL ? '' : (html || '');
+                if (safeHtml !== h._lastExtra) { h.extra.innerHTML = safeHtml; h._lastExtra = safeHtml; }
             }
             if (this._toastT > 0) { this._toastT -= dt; if (this._toastT <= 0) h.toast.classList.add('hidden'); }
             if (this._countT > 0) { this._countT -= dt; if (this._countT <= 0) h.count.classList.add('hidden'); }
@@ -1308,23 +1436,55 @@
         _computeResult() {
             const S = this.session;
             const def = this.def;
-            if (def.result) return def.result(S, this.lib);
-            const stars = this.starsOf(def, this.opts).filter((th) => S.score >= th).length;
-            return {
-                score: S.score,
-                stars,
-                title: stars >= 4 ? 'PLATINUM' : stars === 3 ? 'GOLD' : stars === 2 ? 'SILVER' : stars === 1 ? 'BRONZE' : 'COURSE COMPLETE',
-                stats: [
-                    ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—'],
-                    ['TARGETS HIT', S.kills + ' / ' + S.spawned],
+            let res;
+            if (def.result) {
+                res = def.result(S, this.lib);
+            } else {
+                const stars = this.starsOf(def, this.opts).filter((th) => S.score >= th).length;
+                const rawAcc = S.shots ? S.shotHits / S.shots : 0;
+                const acc = clamp01(rawAcc);
+                const stats = [
+                    ['ACCURACY', S.shots ? Math.round(acc * 100) + '%' : '—']
+                ];
+                if (def.resultTargets !== false) {
+                    stats.push(['TARGETS HIT', S.kills + ' / ' + S.spawned]);
+                }
+                if (S.bonusSpawned > 0) {
+                    stats.push(['BONUS TARGETS', S.bonusKills + ' / ' + S.bonusSpawned]);
+                }
+                stats.push(
                     ['BEST STREAK', S.maxCombo],
                     [def.ringScoring ? 'BULLSEYES' : 'HEADSHOTS', def.ringScoring ? S.bullseyes : S.headshots],
                     ['ESCAPED', S.expired],
-                    ['PENALTIES', S.penalties]
-                ],
-                accuracy: S.shots ? S.shotHits / S.shots : 0,
-                xp: Math.round(120 + S.score * 0.06 + stars * 150)
-            };
+                    ['PENALTIES', S.penaltyHits]
+                );
+                res = {
+                    score: S.score,
+                    stars,
+                    title: stars >= 4 ? 'PLATINUM' : stars === 3 ? 'GOLD' : stars === 2 ? 'SILVER' : stars === 1 ? 'BRONZE' : 'COURSE COMPLETE',
+                    stats,
+                    accuracy: acc,
+                    xp: Math.round(120 + S.score * 0.06 + stars * 150)
+                };
+            }
+
+            const violations = [];
+            if (S.shotHits > S.shots) violations.push(`shotHits (${S.shotHits}) > shots (${S.shots})`);
+            if (def.resultTargets !== false) {
+                if (S.kills > S.spawned) violations.push(`kills (${S.kills}) > spawned (${S.spawned})`);
+                if (S.bonusKills > S.bonusSpawned) violations.push(`bonusKills (${S.bonusKills}) > bonusSpawned (${S.bonusSpawned})`);
+            }
+            const accVal = (typeof res.accuracy === 'number') ? res.accuracy : (S.shots ? S.shotHits / S.shots : 0);
+            if (!Number.isFinite(accVal) || accVal < 0 || accVal > 1.0001) {
+                violations.push(`accuracy (${accVal}) out of [0, 1]`);
+            }
+            res.accuracy = Number.isFinite(accVal) ? clamp01(accVal) : 0;
+            if (violations.length) {
+                res._integrityViolations = violations;
+                S._integrityViolations = violations;
+                console.error(`[Minigames:${def.id}] Results integrity violation: ${violations.join('; ')}`);
+            }
+            return res;
         }
 
         _save() {
@@ -14524,8 +14684,7 @@
         g.position.set(0, 0, -2.2);
         S.add(g);
         g.updateMatrixWorld(true);
-        screen.userData.entity = { alive: true, mgTarget: false, noBlood: true, isScreen: true };
-        screen.userData.hitbox = 'torso';
+        S.registerTarget(screen, { entity: { alive: true, mgTarget: false, noBlood: true, isScreen: true }, countable: false });
         return { group: g, screen, canvas, ctx, tex, W, H };
     }
 
@@ -14631,8 +14790,9 @@
                     const game = S2.data.game;
                     const T = allTypes[kind];
                     if (kind === 'eyebeast') playClip('sfx/Digital Audio (Kenney)/Audio/phaserUp4.ogg', 0.42, 0.03);
-                    game.objs.push(Object.assign({ id: game.idn++, kind, t: 0, hp: T.hp || 1, x: 160, y: 180, z: 0.5, vx: 0, vy: 0, dead: false }, o));
-                    if (!T.penalty && !T.bonus) S2.spawned++;
+                    const obj = Object.assign({ id: game.idn++, kind, t: 0, hp: T.hp || 1, x: 160, y: 180, z: 0.5, vx: 0, vy: 0, dead: false }, o);
+                    game.objs.push(obj);
+                    S2.registerTarget(obj, { bonus: !!T.bonus, penalty: T.penalty || 0 });
                 });
                 cfg.schedule(S, spawn, S.rng);
                 // Arcade 2X Overdrive / Smart-Zap Bonus Pickups!
@@ -14803,7 +14963,7 @@
                     pop(game, best.x, best.y - 24, '★ 2X OVERDRIVE!', '#fde047');
                     MG.toast('★ CABINET 2X SCORE OVERDRIVE (6s)!', '#fde047');
                 }
-                if (!T.bonus) S.kills++;
+                S.recordKill({ bonus: !!T.bonus });
                 S.bumpCombo();
                 const odMult = game.overdriveT > 0 ? 2 : 1;
                 const mult = S.comboMult * odMult;
@@ -15477,10 +15637,12 @@
                 const pos = V(Math.cos(a) * 9, BALL_R, Math.sin(a) * 9);
                 const mesh = buildBall(S, i);
                 const yaw = Math.atan2(pos.x, pos.z);
-                D.balls.push({
+                const ballObj = {
                     i, isPlayer: i === 0, mesh, pos, vel: V(0, 0, 0), yaw, alive: true, falling: false, megaGlove: false,
                     punchCd: 1.5 + rnd(), dashCd: 2 + rnd() * 2, punchT: -1, skill: 0.55 + rnd() * 0.45, targetT: 0, target: null, think: 0
-                });
+                };
+                if (i > 0) S.registerTarget(ballObj);
+                D.balls.push(ballObj);
             }
             const me = D.balls[0];
             BO.Player.yaw = me.yaw;
@@ -15666,7 +15828,7 @@
                         if (wasMega) playClip('sfx/Impact Sounds (Kenney)/Audio/impactBell_heavy_001.ogg', 0.45, 0.04);
                         SFX.thunk(); SFX.tone(220, 80, 0.2, 'square', 0.12); SFX.noise(0.12, 900, 'bandpass', 1, 0.4);
                         BO.FX.spawnParticles(o.pos.clone(), wasMega ? 26 : 14, wasMega ? 0xfacc15 : 0xfde68a, 6, 4, 0.35, 1.2);
-                        if (b.isPlayer) { S.hits++; S.data.landed = (S.data.landed || 0) + 1; MG.popup(o.pos.clone().add(V(0, 2, 0)), wasMega ? '★ MEGA POW!' : 'POW!', '#fde68a', true); }
+                        if (b.isPlayer) { S.hits++; S.data.landed = (S.data.landed || 0) + 1; S.award(wasMega ? 100 : 50, o.pos.clone().add(V(0, 2, 0)), wasMega ? '★ MEGA POW!' : 'POW!', '#fde68a'); }
                         if (o.isPlayer) { P.cameraShake = Math.max(P.cameraShake, 0.06); MG.flashScreen('rgba(250,204,21,0.25)'); }
                         break;
                     }
@@ -16923,6 +17085,7 @@
     }
     MG.register(Object.assign({}, ARC, {
         id: 'bottle_juggler', order: 7, name: 'Bottle Juggler', icon: '🍾', accent: '#10b981',
+        resultTargets: false,
         tagline: 'Triple brass air-cannons! Never let a vintage bottle hit the sawdust!',
         desc: 'Step up to the Brass Saloon Air-Cannon Bar! Three pressurised brass mortars lob etched vintage glass bottles high over the illuminated backbar. Every shot bumps a bottle back skyward and climbs its combo pitch—while a cushioned Green Safety Mat slides across the floor for emergency bounce saves! Three shattered bottles ends the show.',
         heroLabel: 'ARCADE HALL • KEEP-IT-UP • 60 SECONDS', duration: 60, stars: [2500, 7000, 14000, 22000],
@@ -17012,7 +17175,7 @@
             D.bestChain = Math.max(D.bestChain, ent.chain);
             ent.vel.y = 6.2 + Math.random() * 1.8;
             ent.vel.x = (Math.random() - 0.5) * 3 - ent.root.position.x * 0.3;
-            S.hits++; S.kills++;
+            S.hits++;
             S.bumpCombo();
             const pts = Math.round((30 + Math.min(ent.chain, 20) * 10) * S.comboMult);
             S.award(pts, info.pt, 'x' + ent.chain, '#6ee7b7');
@@ -17287,7 +17450,8 @@
                     life: Math.max(1.35, 2.5 - S.t * 0.012), appear: 'flip',
                     death: specialKind === 'prism' ? 'burst' : 'shatter',
                     deathColor: specialKind === 'prism' ? 0xfde047 : specialKind === 'skull' ? 0xef4444 : CL_COLS[ci].c,
-                    bonus: true
+                    penalty: specialKind === 'skull' ? 250 : 0,
+                    noExpirePenalty: true
                 });
                 tg.ci = ci;
                 tg.specialKind = specialKind;
@@ -17444,7 +17608,7 @@
                 g.add(ball, knot, highlightRing, label, str);
                 const ph = Math.random() * TAU, z = -10 - Math.random() * 2.8;
                 const tg = S.addTarget({
-                    mesh: g, hitMeshes: [ball], pos: V(x, y, z), life: 0, appear: 'scale', death: 'pop', deathColor: col, bonus: true, faceCamera: true,
+                    mesh: g, hitMeshes: [ball], pos: V(x, y, z), life: 0, appear: 'scale', death: 'pop', deathColor: col, faceCamera: true,
                     motion: (t, age, out) => out.set(Math.sin(age * 0.7 + ph) * 0.6, Math.sin(age * 1.1 + ph) * 0.3, 0),
                     onTick: (t) => { highlightRing.visible = (t.num === D.next); if (highlightRing.visible) highlightRing.scale.setScalar(1 + Math.sin(S.t * 10) * 0.08); }
                 });
@@ -17511,6 +17675,7 @@
     const EP_TONES = [262, 294, 330, 349, 392, 440, 494, 523, 587];
     MG.register(Object.assign({}, ARC, {
         id: 'echo_panels', order: 10, name: 'Echo Panels', icon: '🧠', accent: '#8b5cf6',
+        resultTargets: false,
         tagline: 'Watch the synthesizer matrix. Remember the melody. Shoot it back!',
         desc: 'Nine beveled synthesizer pads light up one after another on the Soundstage Console, each playing its own musical note. When the melody ends, shoot the exact same pads in order! Every cleared round adds another note. Three lives, 120 seconds.',
         heroLabel: 'ARCADE HALL • MEMORY • 120 SECONDS', duration: 120, stars: [1500, 4000, 8000, 12000],
@@ -17591,7 +17756,6 @@
                 S.bumpCombo();
                 S.award(50 * D.len, info.pt, '', '#c4b5fd');
                 if (D.input >= D.seq.length) {
-                    S.kills++;
                     D.rounds++;
                     D.best = Math.max(D.best, D.len);
                     S.award(200 * D.len, info.pt.clone().add(V(0, 1, 0)), 'ROUND ' + D.len, '#86efac');
@@ -17739,7 +17903,9 @@
                 built.g.position.set(LANES[lane], 0, -42);
                 S.add(built.g);
                 const baseSpd = kind === 'express' ? 7.2 : 4.2;
-                D.carts.push({ mesh: built.g, wheels: built.wheels, kind, lane, z: -42, speed: baseSpd + Math.random() * 2 + S.t * 0.055, exit: null, t: 0 });
+                const cart = { mesh: built.g, wheels: built.wheels, kind, lane, z: -42, speed: baseSpd + Math.random() * 2 + S.t * 0.055, exit: null, t: 0 };
+                S.registerTarget(cart);
+                D.carts.push(cart);
             }
             for (let i = D.carts.length - 1; i >= 0; i--) {
                 const c = D.carts[i];
@@ -17899,7 +18065,7 @@
             const glow = new THREE.Mesh(new THREE.SphereGeometry(M.r * 1.38, 12, 10), new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.24, depthWrite: false }));
             glow.userData.noHit = true;
             g.add(rock, magmaRing, glow);
-            const tg = S.addTarget({ mesh: g, hitMeshes: [rock], pos, life: 0, appear: 'scale', inT: 0.1, death: 'burst', deathColor: 0xf97316, bonus: true });
+            const tg = S.addTarget({ mesh: g, hitMeshes: [rock], pos, life: 0, appear: 'scale', inT: 0.1, death: 'burst', deathColor: 0xf97316 });
             tg.vel = vel; tg.size = size; tg.body = g;
             tg.onTick = (t, dt) => {
                 if (!t.alive || MG.state !== 'running') return;
@@ -18216,7 +18382,7 @@
             });
 
             const waterEnt = { alive: true, isWater: true };
-            water.userData.entity = waterEnt; water.userData.hitbox = 'torso';
+            S.registerTarget(water, { entity: waterEnt, countable: false });
 
             const shadows = [];
             for (let i = 0; i < 9; i++) {
@@ -18273,7 +18439,7 @@
                 mesh: built.g, hitMeshes: built.hit, pos: from.clone(), hp, life: 0,
                 appear: 'none', inT: 0.01, death: 'fall',
                 deathColor: kind === 'gold' ? 0xfacc15 : kind === 'leviathan' ? 0x38bdf8 : kind === 'puffer' ? 0xa855f7 : 0x7dd3fc,
-                bonus: true,
+                penalty: kind === 'puffer' ? 240 : kind === 'boot' ? 150 : 0,
                 onDamage: (t, info) => {
                     BO.FX.spawnParticles(info.pt, 10, 0x38bdf8, 4, 4, 0.35, 0.9);
                     MG.popup(info.pt, 'LEVIATHAN HIT (1 MORE!)', '#38bdf8');
@@ -18416,6 +18582,7 @@
     const MINE = '#38bdf8', RIVAL = '#f472b6';
     MG.register(Object.assign({}, ARC, {
         id: 'paint_wars', order: 14, name: 'Paint Wars', icon: '🎨', accent: '#38bdf8',
+        resultTargets: false,
         tagline: 'Out-paint the drone. Coverage wins.',
         desc: 'Every shot splats your blue paint on the big wall. A rival drone sprays pink and drops paint bombs, and a second drone joins halfway. Shoot a drone to stun it for a moment. When the clock runs out, the colour that covers more of the wall wins; your stars depend on your coverage.',
         heroLabel: 'ARCADE HALL • TERRITORY • 60 SECONDS', duration: 60, stars: [35, 50, 65, 80], starLabel: (th) => th + '% WALL',
@@ -18441,7 +18608,7 @@
             S.add(wall);
             const frame = new THREE.Mesh(new THREE.BoxGeometry(PW.w + 0.6, PW.h + 0.6, 0.3), std(0x1f2937, 0.7));
             frame.position.set(0, PW.cy, PW.z - 0.2); S.add(frame);
-            wall.userData.entity = { alive: true, isWall: true }; wall.userData.hitbox = 'torso';
+            S.registerTarget(wall, { entity: { alive: true, isWall: true }, countable: false });
             Object.assign(S.data, { wall, g, tex, owner: new Uint8Array(PW.cols * PW.rows), mine: 0, rival: 0, drones: [], stuns: 0, dirty: false });
             this._drone(S, 0);
         },
@@ -18632,13 +18799,14 @@
             S.add(marker);
             const pins = [];
             for (let i = 0; i < 6; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0x27272a, emissive: 0x000000 })); p.position.set(-1.25 + i * 0.5, 0.55, -6.8); S.add(p); pins.push(p); }
-            dial.userData.entity = { alive: true, isDial: true }; dial.userData.hitbox = 'torso';
+            S.registerTarget(dial, { entity: { alive: true, isDial: true }, countable: false });
             Object.assign(S.data, { door, dialG, dial, pins, safeN: 0, cracked: 0, jams: 0, perfect: 0 });
             this._newSafe(S);
         },
         _newSafe(S) {
             const D = S.data;
             const n = D.safeN;
+            S.registerTarget({ isSafe: true, n });
             Object.assign(D, { need: Math.min(6, 3 + Math.floor(n / 2)), set: 0, alarms: 0, ang: Math.random() * TAU, dir: 1, speed: 1.5 + n * 0.35, wobble: n >= 2 ? 0.5 + n * 0.1 : 0, tol: Math.max(0.09, 0.24 - n * 0.025), safeT: 0, opening: 0 });
             D.door.rotation.y = 0;
             D.pins.forEach((p, i) => { p.visible = i < D.need; p.material.emissive.setHex(0); p.material.color.setHex(0x27272a); });
@@ -18761,7 +18929,7 @@
         },
         define(o) {
             const def = Object.assign({
-                cat: 'speed', duration: 0, countdown: 3, lockWeapon: true, infiniteMag: true, forgivingMisses: true, customMusic: true,
+                cat: 'speed', duration: 0, countdown: 3, lockWeapon: true, infiniteMag: true, forgivingMisses: true, customMusic: true, timeScore: true,
                 matchRules: { noHealthRegen: false }, noArmor: false,
                 starLabel: (th) => '≤ ' + fmtT(th),
                 formatBest(b) { const e = b.extra || {}; return e.done ? fmtT(e.time) : 'DNF • ' + Math.round((e.progress || 0) * 100) + '%'; },
@@ -18940,7 +19108,7 @@
                 id: S.data.zid++, spec, round: o.round || 8, hp: o.hp || spec.hp, speed: o.speed || spec.speed,
                 damage: o.damage || Math.round(spec.attack * 0.7), x, y: o.y || 0, z, splitCount: 0, hasGun: false, sizeMult: o.size
             });
-            ent.srTag = o.tag; S.data.zs.push(ent); return ent;
+            ent.srTag = o.tag; S.registerTarget(ent); S.data.zs.push(ent); return ent;
         },
         updateZ(S, dt, cb, frozen) {
             const P = BO.Player;
@@ -18957,7 +19125,7 @@
             if (z && z.alive && z.isChronoCrystal) {
                 const shave = z.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(z); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.38, rateJitter: 0.05 });
@@ -20518,7 +20686,7 @@
                     return { fig: occ, hp: 6, alive: true, role: ['DRIVER', 'SHOTGUN', 'REAR-L', 'REAR-R'][oi] };
                 });
                 const allHits = m.hit.concat(m.wheelHits, ...occupants.map((o) => o.fig.hit));
-                const tg = S.addTarget({ mesh: m.g, hitMeshes: allHits, pos: R.curve.getPointAt(u), life: 0, appear: 'none', inT: 0.01, death: 'tumble', deathColor: 0xf97316, bonus: true });
+                const tg = S.addTarget({ mesh: m.g, hitMeshes: allHits, pos: R.curve.getPointAt(u), life: 0, appear: 'none', inT: 0.01, death: 'tumble', deathColor: 0xf97316 });
                 tg.u = u; tg.hpLeft = 90; tg.maxHp = 90; tg.occupants = occupants; tg.occAlive = 4;
                 tg.wheels = m.wheels; tg.tires = [2, 2, 2, 2]; tg.blownCount = 0; tg.speedMult = 1.0; tg.wobbleT = 0;
                 tg.speed = 21 + i * 1.4; tg.fireT = 2 + i; tg.name = ['VAN DER ROOK', 'SLY MARGO', 'TWO-TONE TEX'][i];
@@ -20651,7 +20819,7 @@
                 const shave = ent.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
                 S.data.timeShaved = (S.data.timeShaved || 0) + shave;
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.35, rateJitter: 0.05 });
@@ -20879,7 +21047,7 @@
             // Register Pilot Seat as dedicated Target linked to Plane!
             S.data.planes = [0, 1, 2].map((i) => {
                 const m = planeMesh([0x7f1d1d, 0x1e3a8a, 0x3f3f46][i]);
-                const planeTg = S.addTarget({ mesh: m.g, hitMeshes: m.armorHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+                const planeTg = S.addTarget({ mesh: m.g, hitMeshes: m.armorHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none' });
                 const pilotTg = S.addTarget({ mesh: new THREE.Group(), hitMeshes: m.pilotHits, pos: V(0, ROOF_Y + 25, -60), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
                 pilotTg.isPilotSeat = true; pilotTg.parentPlane = planeTg;
                 Object.assign(planeTg, {
@@ -20966,7 +21134,7 @@
             if (ent && ent.alive && ent.isChronoCrystal) {
                 const shave = ent.shaveSec || 2.0;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.4, rateJitter: 0.05 });
@@ -21151,8 +21319,8 @@
                 fig.parts.armL.rotation.z = -1.35; fig.parts.armR.rotation.z = 1.35;
                 fig.root.rotation.order = 'YXZ';
                 fig.root.rotation.x = -1.15;
-                const a = i / FOES * TAU, r = 11 + (i % 4) * 6;
-                const tg = S.addTarget({ mesh: fig.root, hitMeshes: fig.hit, pos: V(Math.cos(a) * r, START_ALT - 22 + (i % 5) * 11, Math.sin(a) * r), life: 0, appear: 'none', inT: 0.01, death: 'fall', deathColor: col, hp: 2, bonus: true });
+                const a = i / FOES * TAU - Math.PI / 2, r = 11 + (i % 4) * 6;
+                const tg = S.addTarget({ mesh: fig.root, hitMeshes: fig.hit, pos: V(Math.cos(a) * r, START_ALT - 22 + (i % 5) * 11, Math.sin(a) * r), life: 0, appear: 'none', inT: 0.01, death: 'fall', deathColor: col, hp: 2 });
                 tg.root.rotation.order = 'YXZ';
                 Object.assign(tg, { foe: true, col, tipL, tipR, rel: V(Math.cos(a) * r, -22 + (i % 5) * 11, Math.sin(a) * r), angle: a, rad: r, spinRate: (i % 2 ? 1 : -1) * (0.45 + (i % 3) * 0.12), strafeT: 4 + i * 0.7, rollT: 0, fireT: 2 + Math.random() * 2.5, hpLeft: 2, body: fig.root });
                 S.data.foes.push(tg);
@@ -21235,7 +21403,7 @@
             if (ent && ent.alive && ent.isChronoCrystal) {
                 const shave = ent.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(ent); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.38, rateJitter: 0.05 });
@@ -21531,7 +21699,7 @@
             }
 
             const guardDefs = [
-                { p: [[-8, 4], [8, 4]] }, { p: [[-26, -4], [-10, -4]] }, { p: [[26, -4], [10, -4]] },
+                { p: [[0, 4], [-8, 4], [8, 4]] }, { p: [[-26, -4], [-10, -4]] }, { p: [[26, -4], [10, -4]] },
                 { p: [[-48, -22], [-34, -22]] }, { p: [[48, -22], [34, -22]] },
                 { p: [[-24, -40], [-18, -40]] }, { p: [[24, -40], [18, -40]] },
                 { p: [[-10, -68], [10, -68]] }, { p: [[-46, -74], [-32, -74]] }, { p: [[46, -74], [32, -74]] },
@@ -21547,7 +21715,7 @@
                 const cone = new THREE.Mesh(new THREE.CircleGeometry(gd.shogun ? 11.0 : 9.0, 20, -Math.PI * 0.25, Math.PI * 0.5), new THREE.MeshBasicMaterial({ color: gd.shogun ? 0xf97316 : 0xfacc15, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
                 cone.rotation.x = -Math.PI / 2; cone.rotation.z = -Math.PI / 2; cone.position.y = 0.05; cone.userData.noHit = true; fig.root.add(cone);
                 const st = { wp: gd.p.map((v) => V(v[0], 0, v[1])), wi: 0, wait: 0, state: 'patrol', invPos: null, invT: 0, alertT: 0, blindT: 0, fireT: 0, walkPh: idx * 1.1 };
-                const tg = S.addTarget({ mesh: fig.root, hitMeshes: [], pos: st.wp[0].clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0x4b5563, bonus: true });
+                const tg = S.addTarget({ mesh: fig.root, hitMeshes: [], pos: st.wp[0].clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0x4b5563 });
                 tg.guard = true; tg.isShogun = !!gd.shogun; tg.hp = gd.shogun ? 2 : 1; tg.fig = fig; tg.cone = cone; tg.st = st; return tg;
             });
 
@@ -22277,7 +22445,7 @@
                 headPivot.add(cranium, snoutBase, noseBridge, nasalHorn, throatGlow, tongue, jaw, hitSphere);
                 hg.add(headPivot);
 
-                const tg = S.addTarget({ mesh: hg, hitMeshes: [cranium, snoutBase, jawMesh, hitSphere], pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+                const tg = S.addTarget({ mesh: hg, hitMeshes: [cranium, snoutBase, jawMesh, hitSphere], pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none' });
                 const critTg = S.addTarget({ mesh: new THREE.Group(), hitMeshes: weakMeshes, pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
                 const hObj = Object.assign(tg, {
                     dragonHead: true, idx, id: hc.id, name: hc.name, col: hc.col, accent: hc.accent,
@@ -30681,6 +30849,7 @@
                 maxHp: Math.round(encSpec.hp * (questTag ? 1 : scale)),
                 atk: encSpec.atk, gil: encSpec.gil || 90, xp: encSpec.xp || 70, isBoss: !!questTag
             };
+            S.registerTarget(D.enemy);
             D.party.forEach((u, i) => { u.atb = i === 0 ? 100 : Math.min(95, 55 + i * 15); u.status = []; u.guard = false; });
             if (D.battleGroup) S.scene.remove(D.battleGroup);
             const grp = new THREE.Group();
@@ -31374,7 +31543,7 @@
                 ent.fig.root.position.set(sx, 0, sz);
                 const surv = { fig: ent.fig, infected: false, sleeper: wasInf, incubateT: wasInf ? (20 + Math.random() * 180) : Infinity, walkPh: Math.random() * 5, tg: null };
                 if (wasInf) {
-                    const tg = S.addTarget({ mesh: ent.fig.root, hitMeshes: ent.fig.hit, pos: V(sx, 0, sz), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444, bonus: true });
+                    const tg = S.addTarget({ mesh: ent.fig.root, hitMeshes: ent.fig.hit, pos: V(sx, 0, sz), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444 });
                     tg.isBunkerHost = true; tg.survRef = surv; surv.tg = tg;
                 }
                 D.survivors.push(surv);
@@ -31481,7 +31650,7 @@
                 sv.fig.root.rotation.y = Math.atan2(dx, dz); sv.walkPh += dt * 10; F.walk(sv.fig, sv.walkPh, 1, true);
                 if (victim && dist < 1.35) {
                     victim.infected = true; victim.sleeper = false;
-                    const tg = S.addTarget({ mesh: victim.fig.root, hitMeshes: victim.fig.hit, pos: victim.fig.root.position.clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444, bonus: true });
+                    const tg = S.addTarget({ mesh: victim.fig.root, hitMeshes: victim.fig.hit, pos: victim.fig.root.position.clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444 });
                     tg.isBunkerHost = true; tg.survRef = victim; victim.tg = tg;
                     MG.toast('SURVIVOR BITTEN & INFECTED!', '#f87171');
                 }
@@ -31920,7 +32089,7 @@
                 const tg = S.addTarget({
                     mesh: art.root, hitMeshes: art.hit, pos: V(px, 0, pz), yaw, life: 0,
                     appear: 'scale', inT: 0.2, death: isMimic ? 'burst' : 'shatter',
-                    deathColor: isGolden ? 0xfacc15 : isMimic ? 0xf472b6 : 0x92400e, bonus: true
+                    deathColor: isGolden ? 0xfacc15 : isMimic ? 0xf472b6 : 0x92400e, penalty: isMimic ? 0 : 150
                 });
                 return Object.assign(tg, {
                     isToyProp: true, isMimic, isGolden, art, exposed: false, hpLeft: isMimic ? 2 : 1, stunT: 0,
@@ -32486,7 +32655,7 @@
                     const built = buildSkyscraper(w, h, d, seed++);
                     const tg = S.addTarget({
                         mesh: built.root, hitMeshes: [built.tower], pos: V(bx, 0, bz),
-                        life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true
+                        life: 0, appear: 'none', inT: 0.01, death: 'none'
                     });
                     S.data.buildings.push(Object.assign(tg, { isBldg: true, hp: 100, maxHp: 100, h, w, collapsing: false, colT: 0 }));
                 }
@@ -32496,12 +32665,12 @@
             S.data.units = [];
             for (let i = 0; i < 6; i++) {
                 const tk = buildTankMesh();
-                const tg = S.addTarget({ mesh: tk.g, hitMeshes: tk.hit, pos: V((i - 2.5) * 18, 0, 20 - (i % 2) * 28), life: 0, appear: 'scale', inT: 0.2, death: 'tumble', deathColor: 0xf97316, bonus: true });
+                const tg = S.addTarget({ mesh: tk.g, hitMeshes: tk.hit, pos: V((i - 2.5) * 18, 0, 20 - (i % 2) * 28), life: 0, appear: 'scale', inT: 0.2, death: 'tumble', deathColor: 0xf97316 });
                 S.data.units.push(Object.assign(tg, { kind: 'tank', hp: 45, turret: tk.turret, fireT: 1.5 + i * 0.5, a: i }));
             }
             for (let i = 0; i < 5; i++) {
                 const ch = buildChopperMesh();
-                const tg = S.addTarget({ mesh: ch.g, hitMeshes: ch.hit, pos: V(0, 21 + (i % 3) * 3, 0), life: 0, appear: 'scale', inT: 0.2, death: 'fall', deathColor: 0x38bdf8, bonus: true });
+                const tg = S.addTarget({ mesh: ch.g, hitMeshes: ch.hit, pos: V(0, 21 + (i % 3) * 3, 0), life: 0, appear: 'scale', inT: 0.2, death: 'fall', deathColor: 0x38bdf8 });
                 S.data.units.push(Object.assign(tg, { kind: 'chopper', hp: 35, rotor: ch.rotor, fireT: 2.0 + i * 0.6, a: (i / 5) * TAU, rad: 34 + (i % 2) * 10 }));
             }
 
@@ -32625,7 +32794,7 @@
             const D = S.data;
             D.mechaSpawned = true;
             const built = buildMechaTitan();
-            const tg = S.addTarget({ mesh: built.root, hitMeshes: built.hit, pos: V(0, 48, -45), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+            const tg = S.addTarget({ mesh: built.root, hitMeshes: built.hit, pos: V(0, 48, -45), life: 0, appear: 'none', inT: 0.01, death: 'none' });
             D.mecha = Object.assign(tg, { isMecha: true, hp: 2200, maxHp: 2200, phase2: false, reactor: built.reactor, atkCd: 2.8, salvoCd: 5.5, walkT: 0, dropY: 48 });
             if (BO.MinigameAudio) { BO.MinigameAudio.start('kaiju:mecha'); BO.MinigameAudio.kaijuRoar(); }
             SFX.rumble(0.9); tone(440, 110, 0.6, 'sawtooth', 0.15);
@@ -32638,7 +32807,7 @@
             BO.FX.spawnParticles(p, 8, 0xfacc15, 5, 3, 0.35, 0.9);
             if (tag) S.award(Math.round(dmg * 1.5), p, tag, '#22d3ee');
             if (m.hp <= 0) {
-                m.hp = 0; m.kill({ pt: p });
+                m.hp = 0; m.kill({ pt: p }); S.kills++;
                 BO.FX.spawnExplosion(p, 12, 0x38bdf8);
                 BO.FX.spawnExplosion(p.clone().add(V(0, -6, 0)), 10, 0xf97316);
                 SFX.fanfare(); SFX.rumble(0.9);
@@ -33244,13 +33413,15 @@
                 const vis = buildBumperCar(i, i === 0);
                 vis.root.position.copy(pos); vis.root.rotation.y = yaw;
                 S.add(vis.root);
-                D.cars.push({
+                const car = {
                     i, isPlayer: i === 0, name: DERBY_NAMES[i], col: DERBY_COLS[i],
                     vis, pos, vel: V(0, 0, 0), yaw, wy: 0,
                     alive: true, falling: false, damage: 0, // higher damage % = flies farther like Smash/Derby!
                     nitroCd: 0, empCd: 0, repulseCd: 0, stunT: 0, overchargeT: 0,
                     lastHitBy: -1, lastHitT: -10, aiTarget: 0, aiRetarget: rnd() * 1.5
-                });
+                };
+                if (i > 0) S.registerTarget(car);
+                D.cars.push(car);
             }
 
             BO.Player.yaw = D.cars[0].yaw;
@@ -36233,6 +36404,7 @@
             mesh.add(lbl);
             S.add(mesh);
             const gObj = { spec, mesh, lbl, pos, stamina: spec.hp, maxStamina: spec.hp, goal: pos.clone(), retargetT: 0.2, atkCd: 2.2, wrangled: false };
+            S.registerTarget(gObj, { mesh });
             D.ghosts.push(gObj);
             if (isBoss) {
                 D.boss = gObj;
@@ -37571,7 +37743,7 @@
                 }
                 if (weldingTarget.progress >= 1) {
                     weldingTarget.ruptured = false;
-                    weldingTarget.coreMat.setHex(0x22c55e);
+                    weldingTarget.coreMat.color.setHex(0x22c55e);
                     weldingTarget.beamMat.color.setHex(0x22c55e);
                     weldingTarget.beamMat.opacity = 0.08;
                     weldingTarget.pillar.scale.set(0.35, 0.22, 0.35);
@@ -38805,7 +38977,7 @@
                         t.hp = 9999;
                         if (capObj.cd > 0) return;
                         capObj.cd = 12.0;
-                        orbMat.setHex(0x475569);
+                        orbMat.color.setHex(0x475569);
                         lbl.visible = false;
                         this._triggerCapacitorArc(S, capObj.pos);
                     }
@@ -39000,7 +39172,7 @@
             for (const c of D.capacitors) {
                 if (c.cd > 0) {
                     c.cd = Math.max(0, c.cd - dt);
-                    if (c.cd === 0) { c.orbMat.setHex(0x22d3ee); c.lbl.visible = true; }
+                    if (c.cd === 0) { c.orbMat.color.setHex(0x22d3ee); c.lbl.visible = true; }
                 }
             }
 

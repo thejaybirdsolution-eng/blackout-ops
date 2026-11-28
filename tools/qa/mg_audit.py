@@ -390,6 +390,7 @@ RUN_COURSE_JS = r"""(cfg) => {
             p95SimMs,
             hasQaBot,
             simErrors,
+            integrityViolations: (res && res._integrityViolations) || (S && S._integrityViolations) || [],
             gpuBefore,
         };
     } finally {
@@ -426,6 +427,9 @@ def evaluate_contract(row: dict[str, Any], check_stars: bool = False) -> list[st
     )
     if all_errs:
         reasons.append(f"A0.4.1_errors({len(all_errs)}): {all_errs[0][:120]}")
+    type_errs = [e for e in all_errs if "TypeError" in e]
+    if type_errs:
+        reasons.append(f"A1.3_type_error: {type_errs[0][:120]}")
     if row.get("finalState") != "results":
         reasons.append(f"A0.4.1_no_results(state={row.get('finalState')},t={row.get('simSeconds')}s)")
 
@@ -455,13 +459,20 @@ def evaluate_contract(row: dict[str, Any], check_stars: bool = False) -> list[st
     hits = row.get("hits", 0)
     kills = row.get("kills", 0)
     spawned = row.get("spawned", 0)
+    bonus_kills = row.get("bonusKills", 0)
+    bonus_spawned = row.get("bonusSpawned", 0)
     acc = row.get("accuracy")
+    if row.get("integrityViolations"):
+        iv = row["integrityViolations"]
+        reasons.append(f"A1.8_results_integrity({len(iv)}): {iv[0]}")
     if shot_hits > shots:
         reasons.append(f"A0.4.6_shotHits_gt_shots({shot_hits}>{shots})")
-    if acc is not None and acc > 100:
-        reasons.append(f"A0.4.6_accuracy_gt_100({acc}%)")
+    if acc is not None and (acc < 0 or acc > 100):
+        reasons.append(f"A1.8_accuracy_out_of_range({acc}%)")
     if kills > spawned and not (spawned == 0 and row.get("resultTargetsDisabled")):
         reasons.append(f"A0.4.6_kills_gt_spawned({kills}/{spawned})")
+    if bonus_kills > bonus_spawned and not row.get("resultTargetsDisabled"):
+        reasons.append(f"A0.4.6_bonusKills_gt_bonusSpawned({bonus_kills}/{bonus_spawned})")
     if hits > 0 and row.get("score", 0) == 0 and not row.get("timeScore"):
         reasons.append(f"A0.4.6_zero_score_from_hits({hits}hits)")
 

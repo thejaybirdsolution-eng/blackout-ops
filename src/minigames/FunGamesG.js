@@ -1096,7 +1096,7 @@
                 }
                 if (weldingTarget.progress >= 1) {
                     weldingTarget.ruptured = false;
-                    weldingTarget.coreMat.setHex(0x22c55e);
+                    weldingTarget.coreMat.color.setHex(0x22c55e);
                     weldingTarget.beamMat.color.setHex(0x22c55e);
                     weldingTarget.beamMat.opacity = 0.08;
                     weldingTarget.pillar.scale.set(0.35, 0.22, 0.35);

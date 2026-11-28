@@ -554,8 +554,7 @@
         g.position.set(0, 0, -2.2);
         S.add(g);
         g.updateMatrixWorld(true);
-        screen.userData.entity = { alive: true, mgTarget: false, noBlood: true, isScreen: true };
-        screen.userData.hitbox = 'torso';
+        S.registerTarget(screen, { entity: { alive: true, mgTarget: false, noBlood: true, isScreen: true }, countable: false });
         return { group: g, screen, canvas, ctx, tex, W, H };
     }
 
@@ -661,8 +660,9 @@
                     const game = S2.data.game;
                     const T = allTypes[kind];
                     if (kind === 'eyebeast') playClip('sfx/Digital Audio (Kenney)/Audio/phaserUp4.ogg', 0.42, 0.03);
-                    game.objs.push(Object.assign({ id: game.idn++, kind, t: 0, hp: T.hp || 1, x: 160, y: 180, z: 0.5, vx: 0, vy: 0, dead: false }, o));
-                    if (!T.penalty && !T.bonus) S2.spawned++;
+                    const obj = Object.assign({ id: game.idn++, kind, t: 0, hp: T.hp || 1, x: 160, y: 180, z: 0.5, vx: 0, vy: 0, dead: false }, o);
+                    game.objs.push(obj);
+                    S2.registerTarget(obj, { bonus: !!T.bonus, penalty: T.penalty || 0 });
                 });
                 cfg.schedule(S, spawn, S.rng);
                 // Arcade 2X Overdrive / Smart-Zap Bonus Pickups!
@@ -833,7 +833,7 @@
                     pop(game, best.x, best.y - 24, '★ 2X OVERDRIVE!', '#fde047');
                     MG.toast('★ CABINET 2X SCORE OVERDRIVE (6s)!', '#fde047');
                 }
-                if (!T.bonus) S.kills++;
+                S.recordKill({ bonus: !!T.bonus });
                 S.bumpCombo();
                 const odMult = game.overdriveT > 0 ? 2 : 1;
                 const mult = S.comboMult * odMult;

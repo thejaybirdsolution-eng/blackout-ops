@@ -36,7 +36,7 @@
         },
         define(o) {
             const def = Object.assign({
-                cat: 'speed', duration: 0, countdown: 3, lockWeapon: true, infiniteMag: true, forgivingMisses: true, customMusic: true,
+                cat: 'speed', duration: 0, countdown: 3, lockWeapon: true, infiniteMag: true, forgivingMisses: true, customMusic: true, timeScore: true,
                 matchRules: { noHealthRegen: false }, noArmor: false,
                 starLabel: (th) => '≤ ' + fmtT(th),
                 formatBest(b) { const e = b.extra || {}; return e.done ? fmtT(e.time) : 'DNF • ' + Math.round((e.progress || 0) * 100) + '%'; },
@@ -215,7 +215,7 @@
                 id: S.data.zid++, spec, round: o.round || 8, hp: o.hp || spec.hp, speed: o.speed || spec.speed,
                 damage: o.damage || Math.round(spec.attack * 0.7), x, y: o.y || 0, z, splitCount: 0, hasGun: false, sizeMult: o.size
             });
-            ent.srTag = o.tag; S.data.zs.push(ent); return ent;
+            ent.srTag = o.tag; S.registerTarget(ent); S.data.zs.push(ent); return ent;
         },
         updateZ(S, dt, cb, frozen) {
             const P = BO.Player;
@@ -232,7 +232,7 @@
             if (z && z.alive && z.isChronoCrystal) {
                 const shave = z.shaveSec || 1.5;
                 S.t = Math.max(0.05, S.t - shave);
-                S.hits++; S.kills++; S.bumpCombo();
+                S.hits++; S.recordKill(z); S.bumpCombo();
                 if (BO.Assets && BO.Assets.playClip) {
                     BO.Assets.playClip('overhaul/stingers/chime_positive.wav', { volume: 0.45, rateJitter: 0.06 });
                     BO.Assets.playClip('overhaul/combat/mw2_ping.mp3', { volume: 0.38, rateJitter: 0.05 });

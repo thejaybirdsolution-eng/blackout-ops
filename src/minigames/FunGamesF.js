@@ -1325,6 +1325,7 @@
             mesh.add(lbl);
             S.add(mesh);
             const gObj = { spec, mesh, lbl, pos, stamina: spec.hp, maxStamina: spec.hp, goal: pos.clone(), retargetT: 0.2, atkCd: 2.2, wrangled: false };
+            S.registerTarget(gObj, { mesh });
             D.ghosts.push(gObj);
             if (isBoss) {
                 D.boss = gObj;

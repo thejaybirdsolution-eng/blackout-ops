@@ -208,6 +208,7 @@
 
     /* ------------------------------------------------------------ targets */
     let nextTargetId = 1;
+    const _GUARD_FAIL = Symbol('guard_fail');
     /**
      * A shootable minigame object. Lifecycle: in (appear anim) → hold → out
      * (disappear anim) → removed. Shooting it plays a death animation.
@@ -223,6 +224,7 @@
             this.points = o.points ?? 100;
             this.penalty = o.penalty || 0;            // >0 = shooting it costs points
             this.bonus = !!o.bonus;                    // optional extra, never breaks combo when missed
+            this.noExpirePenalty = !!o.noExpirePenalty;
             this.hp = o.hp || 1;
             this.maxHp = this.hp;
             this.ringRadius = o.ringRadius || 0;       // >0 = bullseye scoring on the face
@@ -252,10 +254,6 @@
             this.pivot = new THREE.Group();
             this.root.add(this.pivot);
             if (o.mesh) this.pivot.add(o.mesh);
-            this.basePos = o.pos.clone();
-            this.root.position.copy(this.basePos);
-            if (o.yaw !== undefined) this.root.rotation.y = o.yaw;
-            if (o.faceCamera) this.faceCamera = true;
 
             this.hitMeshes = [];
             const hm = o.hitMeshes || (o.mesh ? collectMeshes(o.mesh) : []);
@@ -264,6 +262,22 @@
                 if (!m.userData.hitbox) m.userData.hitbox = 'torso';
                 this.hitMeshes.push(m);
             }
+            this._centerLocal = this.ringCenter;
+            if (!o.ringCenter && (this.hitMeshes.length || o.mesh)) {
+                this.root.updateMatrixWorld(true);
+                const box = new THREE.Box3();
+                if (this.hitMeshes.length) {
+                    for (const m of this.hitMeshes) box.expandByObject(m);
+                } else {
+                    box.setFromObject(o.mesh);
+                }
+                if (!box.isEmpty()) this._centerLocal = box.getCenter(new THREE.Vector3());
+            }
+
+            this.basePos = o.pos.clone();
+            this.root.position.copy(this.basePos);
+            if (o.yaw !== undefined) this.root.rotation.y = o.yaw;
+            if (o.faceCamera) this.faceCamera = true;
             this._offset = new THREE.Vector3();
             this._applyAnim(0, true);
             ctx.scene.add(this.root);
@@ -273,7 +287,14 @@
         get tAlive() { return this.age; }
 
         worldCenter(out = new THREE.Vector3()) {
-            return out.copy(this.ringCenter).applyMatrix4(this.pivot.matrixWorld);
+            return out.copy(this._centerLocal || this.ringCenter).applyMatrix4(this.pivot.matrixWorld);
+        }
+
+        /** Apply direct/ability damage routed through Session.hitTarget. */
+        damage(amount, info) {
+            if (!this.alive) return false;
+            const amt = (typeof amount === 'number' && amount > 0) ? amount : 1;
+            return this.ctx.hitTarget(this, Object.assign({ pt: this.worldCenter() }, info || {}, { dmg: amt, _directDamage: true }));
         }
 
         _applyAnim(p, entering) {
@@ -305,8 +326,7 @@
                 this.root.updateMatrixWorld(true);
                 return;
             }
-            if (this.motion) {
-                this.motion(this, this.age, this._offset);
+            if (this.motion && this.ctx.rt._guardTarget(this, 'motion', this, this.age, this._offset) !== _GUARD_FAIL) {
                 this.root.position.copy(this.basePos).add(this._offset);
             }
             if (this.faceCamera && BO.App && BO.App.worldCamera) {
@@ -327,11 +347,11 @@
                     this.alive = false;
                     this.expired = true;
                     this.ctx._onExpire(this);
-                    if (this.onExpire) this.onExpire(this);
+                    if (this.onExpire) this.ctx.rt._guardTarget(this, 'onExpire', this);
                     this.remove();
                 }
             }
-            if (this.onTick) this.onTick(this, dt);
+            if (this.onTick) this.ctx.rt._guardTarget(this, 'onTick', this, dt);
             this.root.updateMatrixWorld(true);
         }
 
@@ -354,7 +374,7 @@
             } else {
                 BO.FX.spawnParticles(c, 8, this.deathColor, 3.5, 9, 0.4, 0.8);
             }
-            if (this.onKill) this.onKill(this, info);
+            if (this.onKill) this.ctx.rt._guardTarget(this, 'onKill', this, info);
         }
 
         _animateDeath(dt) {
@@ -419,17 +439,26 @@
             this.hits = 0;
             this.kills = 0;
             this.spawned = 0;
+            this.bonusSpawned = 0;
+            this.penaltySpawned = 0;
+            this.bonusKills = 0;
+            this.penaltyHits = 0;
             this.expired = 0;
             this.bullseyes = 0;
             this.headshots = 0;
-            this.penalties = 0;
             this.combo = 0;
             this.maxCombo = 0;
             this.timeline = [];
             this.updaters = [];
             this.props = [];
             this.data = {};
+            this._disabledHooks = new Set();
+            this._loggedErrors = new Set();
+            this._integrityViolations = [];
         }
+
+        get penalties() { return this.penaltyHits; }
+        set penalties(v) { this.penaltyHits = v; }
 
         get k() { return this.duration ? clamp01(this.t / this.duration) : 0; }
         get comboMult() { return Math.min(4, 1 + Math.floor(this.combo / 5) * 0.5); }
@@ -440,8 +469,57 @@
         addTarget(o) {
             const tg = new Target(this, o);
             this.targets.push(tg);
-            if (!tg.penalty && !tg.bonus) this.spawned++;
+            if (tg.penalty) this.penaltySpawned++;
+            else if (tg.bonus) this.bonusSpawned++;
+            else this.spawned++;
             return tg;
+        }
+
+        /** Register a custom shootable or countable entity outside Session.addTarget. */
+        registerTarget(obj, opts = {}) {
+            const ent = opts.entity || obj || {};
+            const isPenalty = !!opts.penalty || !!ent.penalty;
+            const isBonus = !isPenalty && (!!opts.bonus || !!ent.bonus);
+            if (isPenalty) {
+                if (typeof opts.penalty === 'number') ent.penalty = opts.penalty;
+                else if (!ent.penalty) ent.penalty = 1;
+                this.penaltySpawned++;
+            } else if (isBonus) {
+                ent.bonus = true;
+                this.bonusSpawned++;
+            } else if (opts.countable !== false) {
+                this.spawned++;
+            }
+            ent._mgRegistered = true;
+            const root = opts.mesh || (obj && (obj.isObject3D ? obj : obj.mesh || obj.root));
+            if (root && typeof root.traverse === 'function') {
+                const hm = opts.hitMeshes || null;
+                if (hm) {
+                    for (const m of hm) {
+                        if (!m) continue;
+                        m.userData.entity = ent;
+                        if (!m.userData.hitbox) m.userData.hitbox = opts.hitbox || 'torso';
+                    }
+                } else if (root.isMesh) {
+                    root.userData.entity = ent;
+                    if (!root.userData.hitbox) root.userData.hitbox = opts.hitbox || 'torso';
+                } else {
+                    root.traverse((o) => {
+                        if (o.isMesh && !o.userData.noHit) {
+                            o.userData.entity = ent;
+                            if (!o.userData.hitbox) o.userData.hitbox = opts.hitbox || 'torso';
+                        }
+                    });
+                }
+            }
+            return ent;
+        }
+
+        /** Increment the matching kill counter for a custom-handled target. */
+        recordKill(ent) {
+            if (ent && ent.penalty) { this.penaltyHits++; return; }
+            if (ent && ent.bonus) { this.bonusKills++; return; }
+            this.kills++;
         }
 
         /** Each-frame callback for scenery animation. Return false to drop it. */
@@ -509,9 +587,9 @@
         /** Standard scoring for a target hit. Returns true if it died. */
         hitTarget(tg, info) {
             if (!tg.alive) return false;
-            const P = BO.Player;
+            info = info || {};
             if (tg.penalty) {
-                this.penalties++;
+                this.penaltyHits++;
                 tg.kill(info);
                 this.award(-tg.penalty, info.pt, tg.penaltyLabel || 'PENALTY', '#f87171');
                 this.breakCombo('FRIENDLY HIT');
@@ -519,14 +597,16 @@
                 this.rt.flashScreen('rgba(220,38,38,0.28)');
                 return true;
             }
-            this.hits++;
-            if (tg.hp > 1) {
-                tg.hp -= 1;
-                if (tg.onDamage) tg.onDamage(tg, info);
+            if (!info._directDamage) this.hits++;
+            const stepDmg = (info._directDamage && typeof info.dmg === 'number' && info.dmg > 0) ? info.dmg : 1;
+            if (tg.hp > stepDmg) {
+                tg.hp -= stepDmg;
+                if (tg.onDamage) this.rt._guardTarget(tg, 'onDamage', tg, info);
                 SFX.ding(1.4);
                 this.award(10, info.pt, '', '#cbd5e1');
                 return false;
             }
+            tg.hp = 0;
             let pts = tg.points;
             let label = '';
             let col = '#fde68a';
@@ -553,7 +633,7 @@
                 BO.Juice?.shake?.(0.065);
             }
             this.bumpCombo();
-            this.kills++;
+            this.recordKill(tg);
             const mult = this.comboMult;
             pts = Math.round(pts * mult);
             if (mult > 1) label += (label ? ' ' : '') + 'x' + mult.toFixed(1).replace('.0', '');
@@ -564,7 +644,7 @@
         }
 
         _onExpire(tg) {
-            if (tg.penalty || tg.bonus || this.rt.state !== 'running') return;
+            if (tg.penalty || tg.bonus || tg.noExpirePenalty || this.rt.state !== 'running') return;
             this.expired++;
             this.breakCombo('TOO SLOW');
         }
@@ -815,13 +895,47 @@
         }
 
         /* ------------------------------------------------------------- input */
+        _guard(hookName, fn, thisArg, ...args) {
+            const S = this.session;
+            if (S && S._disabledHooks && S._disabledHooks.has(hookName)) return _GUARD_FAIL;
+            try {
+                return fn.apply(thisArg, args);
+            } catch (err) {
+                const id = (this.def && this.def.id) || 'unknown';
+                if (S && S._disabledHooks) S._disabledHooks.add(hookName);
+                if (!S || !S._loggedErrors || !S._loggedErrors.has(hookName)) {
+                    if (S && S._loggedErrors) S._loggedErrors.add(hookName);
+                    console.error(`[Minigames:${id}] ${hookName} failed and was disabled:`, err);
+                }
+                return _GUARD_FAIL;
+            }
+        }
+
+        _guardTarget(tg, prop, ...args) {
+            const fn = tg && tg[prop];
+            if (typeof fn !== 'function') return undefined;
+            try {
+                return fn.apply(tg, args);
+            } catch (err) {
+                const S = this.session;
+                const id = (this.def && this.def.id) || 'unknown';
+                const errKey = 'target:' + prop;
+                tg[prop] = null;
+                if (!S || !S._loggedErrors || !S._loggedErrors.has(errKey)) {
+                    if (S && S._loggedErrors) S._loggedErrors.add(errKey);
+                    console.error(`[Minigames:${id}] ${errKey} failed and was disabled:`, err);
+                }
+                return _GUARD_FAIL;
+            }
+        }
+
         /** Called by CombatSystem after a round is spent. */
         onShotFired() {
             if (!this.session || this.state !== 'running') return;
             this._resolvePendingShot();
             this.session.shots++;
             this.pendingShot = { hit: false };
-            if (this.def.onShot) { try { this.def.onShot(this.session, this.lib); } catch (e) { console.error('[Minigames] onShot', e); } }
+            if (this.def.onShot) this._guard('onShot', this.def.onShot, this.def, this.session, this.lib);
         }
 
         /** CombatSystem asks before playing the normal gunshot; true = the minigame made its own sound. */
@@ -870,8 +984,8 @@
             }
             if (this.pendingShot) this.pendingShot.hit = true;
             if (this.def.onHit) {
-                const r = this.def.onHit(S, ent, info, this.lib);
-                if (r !== undefined) {
+                const r = this._guard('onHit', this.def.onHit, this.def, S, ent, info, this.lib);
+                if (r !== undefined && r !== _GUARD_FAIL) {
                     // Custom-scored courses still get the sampled impact when their target dies.
                     if (r === true && ent.mgTarget) BO.MinigameFeel?.onKill(ent, info, this.def, '');
                     return r;
@@ -882,13 +996,13 @@
         }
 
         _onExplode(pos, rad, dmg, isFlash, stunDur, wid) {
-            if (this.def && this.def.onExplode) this.def.onExplode(this.session, pos, rad, dmg, isFlash, stunDur, wid);
+            if (this.def && this.def.onExplode) this._guard('onExplode', this.def.onExplode, this.def, this.session, pos, rad, dmg, isFlash, stunDur, wid);
         }
 
         /** Keys during play. Returns true when consumed. */
         handleGameKey(code, kb, firstDown) {
             if (!this.active) return false;
-            if (this.def.onKey && firstDown && this.def.onKey(this.session, code, this.lib)) return true;
+            if (this.def.onKey && firstDown && this._guard('onKey', this.def.onKey, this.def, this.session, code, this.lib) === true) return true;
             if (this.def.keepEquipment) {
                 return code === kb.armory || code === kb.exfil;
             }
@@ -911,7 +1025,7 @@
         /** Before Player.update: drives rail vehicles so the camera never lags. */
         preUpdate(dt) {
             if (!this.active || !this.session) return;
-            if (this.def.preUpdate) this.def.preUpdate(this.session, dt, this.lib, this.state);
+            if (this.def.preUpdate) this._guard('preUpdate', this.def.preUpdate, this.def, this.session, dt, this.lib, this.state);
         }
 
         update(dt) {
@@ -953,7 +1067,7 @@
             if (def.onMelee) {
                 if (P.meleeTimer > 0 && !S.data._meleeFired) {
                     S.data._meleeFired = true;
-                    def.onMelee(S, this.lib);
+                    this._guard('onMelee', def.onMelee, def, S, this.lib);
                 } else if (P.meleeTimer <= 0) {
                     S.data._meleeFired = false;
                 }
@@ -978,13 +1092,15 @@
                 }
                 if (this.countdown <= 0) {
                     this.state = 'running';
-                    if (def.onGo) def.onGo(S, this.lib);
+                    if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
                 }
             } else if (this.state === 'running') {
                 S.t += dt;
                 while (S.eventCursor < S.events.length && S.events[S.eventCursor].t <= S.t) {
                     const ev = S.events[S.eventCursor++];
-                    try { ev.fn(S, this.lib); } catch (err) { console.error('[Minigames] event', err); }
+                    try { ev.fn(S, this.lib); } catch (err) {
+                        console.error(`[Minigames:${def.id}] event failed:`, err);
+                    }
                 }
                 const sec = Math.floor(S.t);
                 if (S.timeline.length <= sec) S.timeline.push(S.score);
@@ -998,7 +1114,7 @@
                 }
             }
 
-            if (def.update) def.update(S, dt, this.lib, this.state);
+            if (def.update) this._guard('update', def.update, def, S, dt, this.lib, this.state);
 
             // Targets + scenery.
             const pool = S.hitPool || (S.hitPool = []);
@@ -1010,9 +1126,16 @@
                 if (tg.alive) for (const m of tg.hitMeshes) pool.push(m);
             }
             for (let i = S.updaters.length - 1; i >= 0; i--) {
-                if (S.updaters[i](dt, S) === false) S.updaters.splice(i, 1);
+                let keep = false;
+                try {
+                    keep = S.updaters[i](dt, S) !== false;
+                } catch (err) {
+                    console.error(`[Minigames:${def.id}] animate updater failed and was disabled:`, err);
+                    keep = false;
+                }
+                if (!keep) S.updaters.splice(i, 1);
             }
-            if (def.extraTargets) def.extraTargets(S, pool);
+            if (def.extraTargets) this._guard('extraTargets', def.extraTargets, def, S, pool);
             BO.Combat.setTargetPool(pool);
 
             S.displayScore += (S.score - S.displayScore) * Math.min(1, dt * 10);
@@ -1103,6 +1226,10 @@
             this._countT = 0;
             document.body.classList.add('mg-playing');
             if (def.cat === 'boss') this.hud.scoreLbl.textContent = 'BOSSES';
+            if (def.resultTargets === false) {
+                const tgRow = this.hud.tg && this.hud.tg.closest('.mg-stat-row');
+                if (tgRow) tgRow.style.display = 'none';
+            }
         }
 
         _hideHud() {
@@ -1146,12 +1273,13 @@
             h.comboN.textContent = S.combo;
             h.comboFill.style.width = (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%';
             h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
-            h.acc.textContent = S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—';
+            h.acc.textContent = S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—';
             h.tg.textContent = def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned;
             h.intensity.style.width = (S.k * 100).toFixed(0) + '%';
             if (def.hud) {
-                const html = def.hud(S, this.lib, this.state);
-                if (html !== h._lastExtra) { h.extra.innerHTML = html || ''; h._lastExtra = html; }
+                const html = this._guard('hud', def.hud, def, S, this.lib, this.state);
+                const safeHtml = html === _GUARD_FAIL ? '' : (html || '');
+                if (safeHtml !== h._lastExtra) { h.extra.innerHTML = safeHtml; h._lastExtra = safeHtml; }
             }
             if (this._toastT > 0) { this._toastT -= dt; if (this._toastT <= 0) h.toast.classList.add('hidden'); }
             if (this._countT > 0) { this._countT -= dt; if (this._countT <= 0) h.count.classList.add('hidden'); }
@@ -1233,23 +1361,55 @@
         _computeResult() {
             const S = this.session;
             const def = this.def;
-            if (def.result) return def.result(S, this.lib);
-            const stars = this.starsOf(def, this.opts).filter((th) => S.score >= th).length;
-            return {
-                score: S.score,
-                stars,
-                title: stars >= 4 ? 'PLATINUM' : stars === 3 ? 'GOLD' : stars === 2 ? 'SILVER' : stars === 1 ? 'BRONZE' : 'COURSE COMPLETE',
-                stats: [
-                    ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—'],
-                    ['TARGETS HIT', S.kills + ' / ' + S.spawned],
+            let res;
+            if (def.result) {
+                res = def.result(S, this.lib);
+            } else {
+                const stars = this.starsOf(def, this.opts).filter((th) => S.score >= th).length;
+                const rawAcc = S.shots ? S.shotHits / S.shots : 0;
+                const acc = clamp01(rawAcc);
+                const stats = [
+                    ['ACCURACY', S.shots ? Math.round(acc * 100) + '%' : '—']
+                ];
+                if (def.resultTargets !== false) {
+                    stats.push(['TARGETS HIT', S.kills + ' / ' + S.spawned]);
+                }
+                if (S.bonusSpawned > 0) {
+                    stats.push(['BONUS TARGETS', S.bonusKills + ' / ' + S.bonusSpawned]);
+                }
+                stats.push(
                     ['BEST STREAK', S.maxCombo],
                     [def.ringScoring ? 'BULLSEYES' : 'HEADSHOTS', def.ringScoring ? S.bullseyes : S.headshots],
                     ['ESCAPED', S.expired],
-                    ['PENALTIES', S.penalties]
-                ],
-                accuracy: S.shots ? S.shotHits / S.shots : 0,
-                xp: Math.round(120 + S.score * 0.06 + stars * 150)
-            };
+                    ['PENALTIES', S.penaltyHits]
+                );
+                res = {
+                    score: S.score,
+                    stars,
+                    title: stars >= 4 ? 'PLATINUM' : stars === 3 ? 'GOLD' : stars === 2 ? 'SILVER' : stars === 1 ? 'BRONZE' : 'COURSE COMPLETE',
+                    stats,
+                    accuracy: acc,
+                    xp: Math.round(120 + S.score * 0.06 + stars * 150)
+                };
+            }
+
+            const violations = [];
+            if (S.shotHits > S.shots) violations.push(`shotHits (${S.shotHits}) > shots (${S.shots})`);
+            if (def.resultTargets !== false) {
+                if (S.kills > S.spawned) violations.push(`kills (${S.kills}) > spawned (${S.spawned})`);
+                if (S.bonusKills > S.bonusSpawned) violations.push(`bonusKills (${S.bonusKills}) > bonusSpawned (${S.bonusSpawned})`);
+            }
+            const accVal = (typeof res.accuracy === 'number') ? res.accuracy : (S.shots ? S.shotHits / S.shots : 0);
+            if (!Number.isFinite(accVal) || accVal < 0 || accVal > 1.0001) {
+                violations.push(`accuracy (${accVal}) out of [0, 1]`);
+            }
+            res.accuracy = Number.isFinite(accVal) ? clamp01(accVal) : 0;
+            if (violations.length) {
+                res._integrityViolations = violations;
+                S._integrityViolations = violations;
+                console.error(`[Minigames:${def.id}] Results integrity violation: ${violations.join('; ')}`);
+            }
+            return res;
         }
 
         _save() {

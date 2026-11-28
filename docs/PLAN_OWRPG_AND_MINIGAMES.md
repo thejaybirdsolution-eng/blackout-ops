@@ -95,17 +95,13 @@ The audit scripts currently live in a scratch folder. Make them permanent, so ev
 
 ## Phase A1 — Framework fixes in `MinigameCore` (fix once, fix every course)
 
-**A1.1 One target registry.**
-- `Session.addTarget` stays the only way to create a scored target. Add `Session.registerTarget(obj, opts)` for courses that build custom entities (cabinets, puzzle panels, meteors, pests). It increments `spawned` or `bonusSpawned` and tags `userData.entity`.
-- Split counters: `spawned`, `bonusSpawned`, `penaltySpawned`, `kills`, `bonusKills`, `penaltyHits`. `hitTarget` increments the counter that matches the target's kind, which fixes A-4.
-- `_computeResult` shows "TARGETS HIT kills / spawned", and shows bonus targets as a separate stat only when `bonusSpawned > 0`. Courses with no countable targets set `def.resultTargets = false`, which hides the row (fixes A-3).
-- Migrate every course listed in A-3 to `registerTarget` or `resultTargets: false`. Grep for `mgTarget = true` and for `hitPool.push` outside the core to find them all.
+**A1.1 One target registry.** ✅ Done — `Session.registerTarget(obj, opts)`, `Session.recordKill(ent)`, split counters (`spawned`, `bonusSpawned`, `penaltySpawned`, `kills`, `bonusKills`, `penaltyHits`), `def.resultTargets = false`, `noExpirePenalty`, geometric `Target.worldCenter()`, and course migrations across Arcade Hall, Speed Runs, Target Courses, and Fun modes.
 
-**A1.2 Damage API.** Add `Target.damage(amount, info)`, which routes through `ctx.hitTarget(this, Object.assign({ dmg: amount }, info))` so multi-HP targets work everywhere. Fix Kaiju (A-1) to use it. Grep every minigame file for `.damage(` and audit each call site.
+**A1.2 Damage API.** ✅ Done — Added `Target.prototype.damage(amount, info)` routed through `Session.hitTarget` (`_directDamage: true`), resolving `fun_kaiju` (`FunGamesD.js:1217`) and `fun_hoverbike_highway` (`FunGamesI.js:255`).
 
-**A1.3 Material colour API sweep.** Grep for `\b\w*Mat\.setHex\(` and `material\.setHex\(` across `src/minigames/`, and replace with `.color.setHex(...)` (fixes A-2). Add a check to `mg_audit.py` that fails on any `TypeError` in the loop.
+**A1.3 Material colour API sweep.** ✅ Done — Replaced material `.setHex()` misuse with `.color.setHex(...)` in `FunGamesG.js` (`fun_orbital_breach`) and `FunGamesH.js` (`fun_dino_safari`); added `A1.3_type_error` gate in `tools/qa/mg_audit.py`.
 
-**A1.4 Error isolation per course.** Wrap `def.update`, `def.onHit`, `def.onShot`, target `onTick`/`onKill` and every `S.animate` updater in a guarded call. The first error is logged with the course id; that one updater is disabled and the course keeps running. Events already have this; extend it to the rest.
+**A1.4 Error isolation per course.** ✅ Done — Guarded `def.preUpdate`, `def.update`, `def.onHit`, `def.onShot`, `def.onExplode`, `def.onKey`, `def.onMelee`, `def.onGo`, `def.extraTargets`, `def.hud`, `S.events`, `S.animate` updaters, and `Target` callbacks via `_guard` / `_guardTarget` (logs once with `[Minigames:<id>]` and disables only the failing callback).
 
 **A1.5 HUD layout system (fixes A-5 to A-8).** Rebuild `#mg-hud` as named layout regions; courses never set absolute positions again:
 - `top-left`: course card (title, then a one-line tagline clamped with an ellipsis; the full description in the hub only).
@@ -123,7 +119,7 @@ Move every Fun mode's ability bar from crosshair height to `bottom-centre-above-
 
 **A1.7 Play-space boundaries as data.** Add `def.map.bounds`: a polygon or AABB that `MinigameCore` turns into colliders, plus a soft edge (a vignette plus "RETURN TO THE COURSE" after 1 s outside, and a reset after 4 s). Add `def.map.killY`: falling below it respawns the player at the last safe point and applies the course's fall rule. Fixes A-9 and A-10.
 
-**A1.8 Results integrity.** In `_computeResult`, clamp accuracy to [0, 100] and assert hits ≤ shots and kills ≤ spawned. Any violation is logged with the course id and fails `mg_audit`.
+**A1.8 Results integrity.** ✅ Done — `_computeResult()` clamps accuracy to `[0, 1]`, checks `shotHits <= shots`, `kills <= spawned`, and `bonusKills <= bonusSpawned`, logs `[Minigames:<id>] Results integrity violation`, and `tools/qa/mg_audit.py` fails on `A1.8_results_integrity`.
 
 **A1.9 Spawn-facing check.** At start, if `def.firstLook` is set, ease the view to it over 0.3 s. Otherwise `mg_audit` computes the bearing to the first scheduled target and fails if it is more than 35° off.
 

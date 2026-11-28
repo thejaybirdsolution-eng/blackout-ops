@@ -323,13 +323,15 @@
                 const vis = buildBumperCar(i, i === 0);
                 vis.root.position.copy(pos); vis.root.rotation.y = yaw;
                 S.add(vis.root);
-                D.cars.push({
+                const car = {
                     i, isPlayer: i === 0, name: DERBY_NAMES[i], col: DERBY_COLS[i],
                     vis, pos, vel: V(0, 0, 0), yaw, wy: 0,
                     alive: true, falling: false, damage: 0, // higher damage % = flies farther like Smash/Derby!
                     nitroCd: 0, empCd: 0, repulseCd: 0, stunT: 0, overchargeT: 0,
                     lastHitBy: -1, lastHitT: -10, aiTarget: 0, aiRetarget: rnd() * 1.5
-                });
+                };
+                if (i > 0) S.registerTarget(car);
+                D.cars.push(car);
             }
 
             BO.Player.yaw = D.cars[0].yaw;
