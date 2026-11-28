@@ -242,10 +242,12 @@
                 const pos = V(Math.cos(a) * 9, BALL_R, Math.sin(a) * 9);
                 const mesh = buildBall(S, i);
                 const yaw = Math.atan2(pos.x, pos.z);
-                D.balls.push({
+                const ballObj = {
                     i, isPlayer: i === 0, mesh, pos, vel: V(0, 0, 0), yaw, alive: true, falling: false, megaGlove: false,
                     punchCd: 1.5 + rnd(), dashCd: 2 + rnd() * 2, punchT: -1, skill: 0.55 + rnd() * 0.45, targetT: 0, target: null, think: 0
-                });
+                };
+                if (i > 0) S.registerTarget(ballObj);
+                D.balls.push(ballObj);
             }
             const me = D.balls[0];
             BO.Player.yaw = me.yaw;
@@ -431,7 +433,7 @@
                         if (wasMega) playClip('sfx/Impact Sounds (Kenney)/Audio/impactBell_heavy_001.ogg', 0.45, 0.04);
                         SFX.thunk(); SFX.tone(220, 80, 0.2, 'square', 0.12); SFX.noise(0.12, 900, 'bandpass', 1, 0.4);
                         BO.FX.spawnParticles(o.pos.clone(), wasMega ? 26 : 14, wasMega ? 0xfacc15 : 0xfde68a, 6, 4, 0.35, 1.2);
-                        if (b.isPlayer) { S.hits++; S.data.landed = (S.data.landed || 0) + 1; MG.popup(o.pos.clone().add(V(0, 2, 0)), wasMega ? '★ MEGA POW!' : 'POW!', '#fde68a', true); }
+                        if (b.isPlayer) { S.hits++; S.data.landed = (S.data.landed || 0) + 1; S.award(wasMega ? 100 : 50, o.pos.clone().add(V(0, 2, 0)), wasMega ? '★ MEGA POW!' : 'POW!', '#fde68a'); }
                         if (o.isPlayer) { P.cameraShake = Math.max(P.cameraShake, 0.06); MG.flashScreen('rgba(250,204,21,0.25)'); }
                         break;
                     }

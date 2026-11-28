@@ -138,6 +138,7 @@
     }
     MG.register(Object.assign({}, ARC, {
         id: 'bottle_juggler', order: 7, name: 'Bottle Juggler', icon: '🍾', accent: '#10b981',
+        resultTargets: false,
         tagline: 'Triple brass air-cannons! Never let a vintage bottle hit the sawdust!',
         desc: 'Step up to the Brass Saloon Air-Cannon Bar! Three pressurised brass mortars lob etched vintage glass bottles high over the illuminated backbar. Every shot bumps a bottle back skyward and climbs its combo pitch—while a cushioned Green Safety Mat slides across the floor for emergency bounce saves! Three shattered bottles ends the show.',
         heroLabel: 'ARCADE HALL • KEEP-IT-UP • 60 SECONDS', duration: 60, stars: [2500, 7000, 14000, 22000],
@@ -227,7 +228,7 @@
             D.bestChain = Math.max(D.bestChain, ent.chain);
             ent.vel.y = 6.2 + Math.random() * 1.8;
             ent.vel.x = (Math.random() - 0.5) * 3 - ent.root.position.x * 0.3;
-            S.hits++; S.kills++;
+            S.hits++;
             S.bumpCombo();
             const pts = Math.round((30 + Math.min(ent.chain, 20) * 10) * S.comboMult);
             S.award(pts, info.pt, 'x' + ent.chain, '#6ee7b7');
@@ -502,7 +503,8 @@
                     life: Math.max(1.35, 2.5 - S.t * 0.012), appear: 'flip',
                     death: specialKind === 'prism' ? 'burst' : 'shatter',
                     deathColor: specialKind === 'prism' ? 0xfde047 : specialKind === 'skull' ? 0xef4444 : CL_COLS[ci].c,
-                    bonus: true
+                    penalty: specialKind === 'skull' ? 250 : 0,
+                    noExpirePenalty: true
                 });
                 tg.ci = ci;
                 tg.specialKind = specialKind;
@@ -659,7 +661,7 @@
                 g.add(ball, knot, highlightRing, label, str);
                 const ph = Math.random() * TAU, z = -10 - Math.random() * 2.8;
                 const tg = S.addTarget({
-                    mesh: g, hitMeshes: [ball], pos: V(x, y, z), life: 0, appear: 'scale', death: 'pop', deathColor: col, bonus: true, faceCamera: true,
+                    mesh: g, hitMeshes: [ball], pos: V(x, y, z), life: 0, appear: 'scale', death: 'pop', deathColor: col, faceCamera: true,
                     motion: (t, age, out) => out.set(Math.sin(age * 0.7 + ph) * 0.6, Math.sin(age * 1.1 + ph) * 0.3, 0),
                     onTick: (t) => { highlightRing.visible = (t.num === D.next); if (highlightRing.visible) highlightRing.scale.setScalar(1 + Math.sin(S.t * 10) * 0.08); }
                 });
@@ -726,6 +728,7 @@
     const EP_TONES = [262, 294, 330, 349, 392, 440, 494, 523, 587];
     MG.register(Object.assign({}, ARC, {
         id: 'echo_panels', order: 10, name: 'Echo Panels', icon: '🧠', accent: '#8b5cf6',
+        resultTargets: false,
         tagline: 'Watch the synthesizer matrix. Remember the melody. Shoot it back!',
         desc: 'Nine beveled synthesizer pads light up one after another on the Soundstage Console, each playing its own musical note. When the melody ends, shoot the exact same pads in order! Every cleared round adds another note. Three lives, 120 seconds.',
         heroLabel: 'ARCADE HALL • MEMORY • 120 SECONDS', duration: 120, stars: [1500, 4000, 8000, 12000],
@@ -806,7 +809,6 @@
                 S.bumpCombo();
                 S.award(50 * D.len, info.pt, '', '#c4b5fd');
                 if (D.input >= D.seq.length) {
-                    S.kills++;
                     D.rounds++;
                     D.best = Math.max(D.best, D.len);
                     S.award(200 * D.len, info.pt.clone().add(V(0, 1, 0)), 'ROUND ' + D.len, '#86efac');
@@ -954,7 +956,9 @@
                 built.g.position.set(LANES[lane], 0, -42);
                 S.add(built.g);
                 const baseSpd = kind === 'express' ? 7.2 : 4.2;
-                D.carts.push({ mesh: built.g, wheels: built.wheels, kind, lane, z: -42, speed: baseSpd + Math.random() * 2 + S.t * 0.055, exit: null, t: 0 });
+                const cart = { mesh: built.g, wheels: built.wheels, kind, lane, z: -42, speed: baseSpd + Math.random() * 2 + S.t * 0.055, exit: null, t: 0 };
+                S.registerTarget(cart);
+                D.carts.push(cart);
             }
             for (let i = D.carts.length - 1; i >= 0; i--) {
                 const c = D.carts[i];

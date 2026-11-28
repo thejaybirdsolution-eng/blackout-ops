@@ -1039,7 +1039,7 @@
                         t.hp = 9999;
                         if (capObj.cd > 0) return;
                         capObj.cd = 12.0;
-                        orbMat.setHex(0x475569);
+                        orbMat.color.setHex(0x475569);
                         lbl.visible = false;
                         this._triggerCapacitorArc(S, capObj.pos);
                     }
@@ -1234,7 +1234,7 @@
             for (const c of D.capacitors) {
                 if (c.cd > 0) {
                     c.cd = Math.max(0, c.cd - dt);
-                    if (c.cd === 0) { c.orbMat.setHex(0x22d3ee); c.lbl.visible = true; }
+                    if (c.cd === 0) { c.orbMat.color.setHex(0x22d3ee); c.lbl.visible = true; }
                 }
             }
 

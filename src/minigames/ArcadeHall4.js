@@ -67,7 +67,7 @@
             const glow = new THREE.Mesh(new THREE.SphereGeometry(M.r * 1.38, 12, 10), new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.24, depthWrite: false }));
             glow.userData.noHit = true;
             g.add(rock, magmaRing, glow);
-            const tg = S.addTarget({ mesh: g, hitMeshes: [rock], pos, life: 0, appear: 'scale', inT: 0.1, death: 'burst', deathColor: 0xf97316, bonus: true });
+            const tg = S.addTarget({ mesh: g, hitMeshes: [rock], pos, life: 0, appear: 'scale', inT: 0.1, death: 'burst', deathColor: 0xf97316 });
             tg.vel = vel; tg.size = size; tg.body = g;
             tg.onTick = (t, dt) => {
                 if (!t.alive || MG.state !== 'running') return;
@@ -384,7 +384,7 @@
             });
 
             const waterEnt = { alive: true, isWater: true };
-            water.userData.entity = waterEnt; water.userData.hitbox = 'torso';
+            S.registerTarget(water, { entity: waterEnt, countable: false });
 
             const shadows = [];
             for (let i = 0; i < 9; i++) {
@@ -441,7 +441,7 @@
                 mesh: built.g, hitMeshes: built.hit, pos: from.clone(), hp, life: 0,
                 appear: 'none', inT: 0.01, death: 'fall',
                 deathColor: kind === 'gold' ? 0xfacc15 : kind === 'leviathan' ? 0x38bdf8 : kind === 'puffer' ? 0xa855f7 : 0x7dd3fc,
-                bonus: true,
+                penalty: kind === 'puffer' ? 240 : kind === 'boot' ? 150 : 0,
                 onDamage: (t, info) => {
                     BO.FX.spawnParticles(info.pt, 10, 0x38bdf8, 4, 4, 0.35, 0.9);
                     MG.popup(info.pt, 'LEVIATHAN HIT (1 MORE!)', '#38bdf8');
@@ -584,6 +584,7 @@
     const MINE = '#38bdf8', RIVAL = '#f472b6';
     MG.register(Object.assign({}, ARC, {
         id: 'paint_wars', order: 14, name: 'Paint Wars', icon: '🎨', accent: '#38bdf8',
+        resultTargets: false,
         tagline: 'Out-paint the drone. Coverage wins.',
         desc: 'Every shot splats your blue paint on the big wall. A rival drone sprays pink and drops paint bombs, and a second drone joins halfway. Shoot a drone to stun it for a moment. When the clock runs out, the colour that covers more of the wall wins; your stars depend on your coverage.',
         heroLabel: 'ARCADE HALL • TERRITORY • 60 SECONDS', duration: 60, stars: [35, 50, 65, 80], starLabel: (th) => th + '% WALL',
@@ -609,7 +610,7 @@
             S.add(wall);
             const frame = new THREE.Mesh(new THREE.BoxGeometry(PW.w + 0.6, PW.h + 0.6, 0.3), std(0x1f2937, 0.7));
             frame.position.set(0, PW.cy, PW.z - 0.2); S.add(frame);
-            wall.userData.entity = { alive: true, isWall: true }; wall.userData.hitbox = 'torso';
+            S.registerTarget(wall, { entity: { alive: true, isWall: true }, countable: false });
             Object.assign(S.data, { wall, g, tex, owner: new Uint8Array(PW.cols * PW.rows), mine: 0, rival: 0, drones: [], stuns: 0, dirty: false });
             this._drone(S, 0);
         },
@@ -800,13 +801,14 @@
             S.add(marker);
             const pins = [];
             for (let i = 0; i < 6; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0x27272a, emissive: 0x000000 })); p.position.set(-1.25 + i * 0.5, 0.55, -6.8); S.add(p); pins.push(p); }
-            dial.userData.entity = { alive: true, isDial: true }; dial.userData.hitbox = 'torso';
+            S.registerTarget(dial, { entity: { alive: true, isDial: true }, countable: false });
             Object.assign(S.data, { door, dialG, dial, pins, safeN: 0, cracked: 0, jams: 0, perfect: 0 });
             this._newSafe(S);
         },
         _newSafe(S) {
             const D = S.data;
             const n = D.safeN;
+            S.registerTarget({ isSafe: true, n });
             Object.assign(D, { need: Math.min(6, 3 + Math.floor(n / 2)), set: 0, alarms: 0, ang: Math.random() * TAU, dir: 1, speed: 1.5 + n * 0.35, wobble: n >= 2 ? 0.5 + n * 0.1 : 0, tol: Math.max(0.09, 0.24 - n * 0.025), safeT: 0, opening: 0 });
             D.door.rotation.y = 0;
             D.pins.forEach((p, i) => { p.visible = i < D.need; p.material.emissive.setHex(0); p.material.color.setHex(0x27272a); });

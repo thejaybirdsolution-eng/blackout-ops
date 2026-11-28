@@ -387,7 +387,7 @@
                 const tg = S.addTarget({
                     mesh: art.root, hitMeshes: art.hit, pos: V(px, 0, pz), yaw, life: 0,
                     appear: 'scale', inT: 0.2, death: isMimic ? 'burst' : 'shatter',
-                    deathColor: isGolden ? 0xfacc15 : isMimic ? 0xf472b6 : 0x92400e, bonus: true
+                    deathColor: isGolden ? 0xfacc15 : isMimic ? 0xf472b6 : 0x92400e, penalty: isMimic ? 0 : 150
                 });
                 return Object.assign(tg, {
                     isToyProp: true, isMimic, isGolden, art, exposed: false, hpLeft: isMimic ? 2 : 1, stunT: 0,
@@ -953,7 +953,7 @@
                     const built = buildSkyscraper(w, h, d, seed++);
                     const tg = S.addTarget({
                         mesh: built.root, hitMeshes: [built.tower], pos: V(bx, 0, bz),
-                        life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true
+                        life: 0, appear: 'none', inT: 0.01, death: 'none'
                     });
                     S.data.buildings.push(Object.assign(tg, { isBldg: true, hp: 100, maxHp: 100, h, w, collapsing: false, colT: 0 }));
                 }
@@ -963,12 +963,12 @@
             S.data.units = [];
             for (let i = 0; i < 6; i++) {
                 const tk = buildTankMesh();
-                const tg = S.addTarget({ mesh: tk.g, hitMeshes: tk.hit, pos: V((i - 2.5) * 18, 0, 20 - (i % 2) * 28), life: 0, appear: 'scale', inT: 0.2, death: 'tumble', deathColor: 0xf97316, bonus: true });
+                const tg = S.addTarget({ mesh: tk.g, hitMeshes: tk.hit, pos: V((i - 2.5) * 18, 0, 20 - (i % 2) * 28), life: 0, appear: 'scale', inT: 0.2, death: 'tumble', deathColor: 0xf97316 });
                 S.data.units.push(Object.assign(tg, { kind: 'tank', hp: 45, turret: tk.turret, fireT: 1.5 + i * 0.5, a: i }));
             }
             for (let i = 0; i < 5; i++) {
                 const ch = buildChopperMesh();
-                const tg = S.addTarget({ mesh: ch.g, hitMeshes: ch.hit, pos: V(0, 21 + (i % 3) * 3, 0), life: 0, appear: 'scale', inT: 0.2, death: 'fall', deathColor: 0x38bdf8, bonus: true });
+                const tg = S.addTarget({ mesh: ch.g, hitMeshes: ch.hit, pos: V(0, 21 + (i % 3) * 3, 0), life: 0, appear: 'scale', inT: 0.2, death: 'fall', deathColor: 0x38bdf8 });
                 S.data.units.push(Object.assign(tg, { kind: 'chopper', hp: 35, rotor: ch.rotor, fireT: 2.0 + i * 0.6, a: (i / 5) * TAU, rad: 34 + (i % 2) * 10 }));
             }
 
@@ -1092,7 +1092,7 @@
             const D = S.data;
             D.mechaSpawned = true;
             const built = buildMechaTitan();
-            const tg = S.addTarget({ mesh: built.root, hitMeshes: built.hit, pos: V(0, 48, -45), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+            const tg = S.addTarget({ mesh: built.root, hitMeshes: built.hit, pos: V(0, 48, -45), life: 0, appear: 'none', inT: 0.01, death: 'none' });
             D.mecha = Object.assign(tg, { isMecha: true, hp: 2200, maxHp: 2200, phase2: false, reactor: built.reactor, atkCd: 2.8, salvoCd: 5.5, walkT: 0, dropY: 48 });
             if (BO.MinigameAudio) { BO.MinigameAudio.start('kaiju:mecha'); BO.MinigameAudio.kaijuRoar(); }
             SFX.rumble(0.9); tone(440, 110, 0.6, 'sawtooth', 0.15);
@@ -1105,7 +1105,7 @@
             BO.FX.spawnParticles(p, 8, 0xfacc15, 5, 3, 0.35, 0.9);
             if (tag) S.award(Math.round(dmg * 1.5), p, tag, '#22d3ee');
             if (m.hp <= 0) {
-                m.hp = 0; m.kill({ pt: p });
+                m.hp = 0; m.kill({ pt: p }); S.kills++;
                 BO.FX.spawnExplosion(p, 12, 0x38bdf8);
                 BO.FX.spawnExplosion(p.clone().add(V(0, -6, 0)), 10, 0xf97316);
                 SFX.fanfare(); SFX.rumble(0.9);

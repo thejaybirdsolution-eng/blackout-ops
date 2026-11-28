@@ -20,7 +20,7 @@
 | 11 | `beat_drop` | target | walk | 2.17 m | 55 m | 0 | — | — | PASS |
 | 12 | `one_mag` | target | walk | 1.28 m | 55 m | 0 | — | — | PASS |
 | 13 | `outlaw_pursuit` | target | rail | 0 m | 55 m | 0 | — | — | SKIP |
-| 14 | `mansion_raid` | target | walk | 87.38 m | 55 m | 0 | — | 45,135,180,225,270,315 | escaped(dirs=[45, 135, 180, 225, 270, 315],maxDist=87.38m>55m) |
+| 14 | `mansion_raid` | target | walk | 80.25 m | 55 m | 0 | — | 45 | escaped(dirs=[45],maxDist=80.25m>55m) |
 | 15 | `sweetheart_shore` | target | walk | 4.16 m | 55 m | 0 | — | — | PASS |
 | 16 | `whack_a_mole` | target | walk | 1.64 m | 55 m | 0 | — | — | PASS |
 | 17 | `quickdraw` | arcade | rideState | 0 m | 55 m | 0 | — | — | SKIP |
@@ -46,7 +46,7 @@
 | 37 | `sr_last50` | speed | walk | 32.78 m | 55 m | 0 | — | — | PASS |
 | 38 | `sr_freefall` | speed | rideState | 0 m | 55 m | 1000 | — | — | SKIP |
 | 39 | `sr_ninja` | speed | walk | 84.69 m | 55 m | 0 | — | 0,45,90 | escaped(dirs=[0, 45, 90],maxDist=84.69m>55m) |
-| 40 | `sr_hydra_dragon` | speed | walk | 33.2 m | 55 m | 0 | — | — | PASS |
+| 40 | `sr_hydra_dragon` | speed | walk | 33.48 m | 55 m | 0 | — | — | PASS |
 | 41 | `fun_angry_birds` | fun | walk | 4.96 m | 55 m | 0.3 | — | — | PASS |
 | 42 | `fun_master_zombie` | fun | walk | 89.93 m | 55 m | 0 | — | 45,90,135,180,225,270,315 | escaped(dirs=[45, 90, 135, 180, 225, 270, 315],maxDist=89.93m>55m) |
 | 43 | `fun_snowboarding` | fun | rideState | 0 m | 55 m | 0 | — | — | SKIP |

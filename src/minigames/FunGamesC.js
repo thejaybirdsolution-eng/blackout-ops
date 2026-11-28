@@ -598,6 +598,7 @@
                 maxHp: Math.round(encSpec.hp * (questTag ? 1 : scale)),
                 atk: encSpec.atk, gil: encSpec.gil || 90, xp: encSpec.xp || 70, isBoss: !!questTag
             };
+            S.registerTarget(D.enemy);
             D.party.forEach((u, i) => { u.atb = i === 0 ? 100 : Math.min(95, 55 + i * 15); u.status = []; u.guard = false; });
             if (D.battleGroup) S.scene.remove(D.battleGroup);
             const grp = new THREE.Group();
@@ -1291,7 +1292,7 @@
                 ent.fig.root.position.set(sx, 0, sz);
                 const surv = { fig: ent.fig, infected: false, sleeper: wasInf, incubateT: wasInf ? (20 + Math.random() * 180) : Infinity, walkPh: Math.random() * 5, tg: null };
                 if (wasInf) {
-                    const tg = S.addTarget({ mesh: ent.fig.root, hitMeshes: ent.fig.hit, pos: V(sx, 0, sz), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444, bonus: true });
+                    const tg = S.addTarget({ mesh: ent.fig.root, hitMeshes: ent.fig.hit, pos: V(sx, 0, sz), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444 });
                     tg.isBunkerHost = true; tg.survRef = surv; surv.tg = tg;
                 }
                 D.survivors.push(surv);
@@ -1398,7 +1399,7 @@
                 sv.fig.root.rotation.y = Math.atan2(dx, dz); sv.walkPh += dt * 10; F.walk(sv.fig, sv.walkPh, 1, true);
                 if (victim && dist < 1.35) {
                     victim.infected = true; victim.sleeper = false;
-                    const tg = S.addTarget({ mesh: victim.fig.root, hitMeshes: victim.fig.hit, pos: victim.fig.root.position.clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444, bonus: true });
+                    const tg = S.addTarget({ mesh: victim.fig.root, hitMeshes: victim.fig.hit, pos: victim.fig.root.position.clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0xef4444 });
                     tg.isBunkerHost = true; tg.survRef = victim; victim.tg = tg;
                     MG.toast('SURVIVOR BITTEN & INFECTED!', '#f87171');
                 }

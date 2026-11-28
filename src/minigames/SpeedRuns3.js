@@ -245,7 +245,7 @@
             }
 
             const guardDefs = [
-                { p: [[-8, 4], [8, 4]] }, { p: [[-26, -4], [-10, -4]] }, { p: [[26, -4], [10, -4]] },
+                { p: [[0, 4], [-8, 4], [8, 4]] }, { p: [[-26, -4], [-10, -4]] }, { p: [[26, -4], [10, -4]] },
                 { p: [[-48, -22], [-34, -22]] }, { p: [[48, -22], [34, -22]] },
                 { p: [[-24, -40], [-18, -40]] }, { p: [[24, -40], [18, -40]] },
                 { p: [[-10, -68], [10, -68]] }, { p: [[-46, -74], [-32, -74]] }, { p: [[46, -74], [32, -74]] },
@@ -261,7 +261,7 @@
                 const cone = new THREE.Mesh(new THREE.CircleGeometry(gd.shogun ? 11.0 : 9.0, 20, -Math.PI * 0.25, Math.PI * 0.5), new THREE.MeshBasicMaterial({ color: gd.shogun ? 0xf97316 : 0xfacc15, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
                 cone.rotation.x = -Math.PI / 2; cone.rotation.z = -Math.PI / 2; cone.position.y = 0.05; cone.userData.noHit = true; fig.root.add(cone);
                 const st = { wp: gd.p.map((v) => V(v[0], 0, v[1])), wi: 0, wait: 0, state: 'patrol', invPos: null, invT: 0, alertT: 0, blindT: 0, fireT: 0, walkPh: idx * 1.1 };
-                const tg = S.addTarget({ mesh: fig.root, hitMeshes: [], pos: st.wp[0].clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0x4b5563, bonus: true });
+                const tg = S.addTarget({ mesh: fig.root, hitMeshes: [], pos: st.wp[0].clone(), life: 0, appear: 'none', inT: 0.01, death: 'knock', deathColor: 0x4b5563 });
                 tg.guard = true; tg.isShogun = !!gd.shogun; tg.hp = gd.shogun ? 2 : 1; tg.fig = fig; tg.cone = cone; tg.st = st; return tg;
             });
 
@@ -991,7 +991,7 @@
                 headPivot.add(cranium, snoutBase, noseBridge, nasalHorn, throatGlow, tongue, jaw, hitSphere);
                 hg.add(headPivot);
 
-                const tg = S.addTarget({ mesh: hg, hitMeshes: [cranium, snoutBase, jawMesh, hitSphere], pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
+                const tg = S.addTarget({ mesh: hg, hitMeshes: [cranium, snoutBase, jawMesh, hitSphere], pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none' });
                 const critTg = S.addTarget({ mesh: new THREE.Group(), hitMeshes: weakMeshes, pos: V(0, 0, 0), life: 0, appear: 'none', inT: 0.01, death: 'none', bonus: true });
                 const hObj = Object.assign(tg, {
                     dragonHead: true, idx, id: hc.id, name: hc.name, col: hc.col, accent: hc.accent,

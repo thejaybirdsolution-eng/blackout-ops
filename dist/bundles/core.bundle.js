@@ -16658,6 +16658,49 @@
                                 ]
                         }
                 ]
+        },
+        {
+                "id": 201,
+                "hash": "mg-core-a1",
+                "date": "Nov 28, 2026",
+                "fullDate": "November 28, 2026",
+                "time": "4:00 PM ET",
+                "dayKey": "2026-11-28",
+                "title": "Minigame Core Fixes: Crashes, Scoreboard Accuracy & Stability",
+                "major": true,
+                "tags": [
+                        "minigames",
+                        "engine",
+                        "stability"
+                ],
+                "blocks": [
+                        {
+                                "type": "p",
+                                "text": "Following the full 63-course audit, I fixed the shared mini-game engine bugs affecting crashes, target counters, and error recovery across Arcade Hall, Speed Runs, Target Courses, and Fun & Specials."
+                        },
+                        {
+                                "type": "p",
+                                "text": "Crashes & Damage Fixed:"
+                        },
+                        {
+                                "type": "ul",
+                                "items": [
+                                        "Fixed all four runtime crashes in Kaiju vs. Mecha Metropolis (power substations now take Plasma Breath damage), Hoverbike Highway (EMP surge now damages bikers and the gunship cleanly), Orbital Breach (welded hull breaches turn green without crashing), and Jurassic Paddock Jeep Safari (10kV fence capacitors discharge and recharge cleanly).",
+                                        "Wrapped mini-game update, hit, key, timeline, and target callbacks in safety guards so an unexpected script error logs once and disables only that broken effect instead of locking up the match."
+                                ]
+                        },
+                        {
+                                "type": "p",
+                                "text": "Accurate Scoreboards & Target Tracking:"
+                        },
+                        {
+                                "type": "ul",
+                                "items": [
+                                        "Unified target registration so bonus targets, penalty decoys, arcade objects, speed-run enemies, and fun-mode bosses all count toward their own accurate totals—no more impossible '94 / 88' or '151 / 0' target counts on results cards.",
+                                        "Arcade courses that score by timing, memory, or paint coverage rather than enemy counts (Bottle Juggler, Echo Panels, Paint Wars) cleanly hide the Targets row, and Freefall and Ninja start with your first enemy lined up ahead of you."
+                                ]
+                        }
+                ]
         }
 ]
     };
