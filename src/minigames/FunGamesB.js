@@ -540,6 +540,26 @@
             const spinRing = `<svg viewBox="0 0 52 52" style="width:40px;height:40px;flex-shrink:0;transform:rotate(-90deg)"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="5"/><circle cx="26" cy="26" r="22" fill="none" stroke="${D.armedT > 0 ? '#4ade80' : '#f59e0b'}" stroke-width="5" stroke-dasharray="138.2" stroke-dashoffset="${dash}" stroke-linecap="round"/></svg>`;
             const sbNote = D.isSandbox ? `<span><b>[TAB/B]</b> SANDBOX • <b>[P]</b> PLACE • <b>[R]</b> RESET • <b>[F]</b> SLOW-MO ${D.sb.slowMoAir ? '<b style="color:#38bdf8">ON</b>' : 'OFF'}</span>` : `<span>SCOPE <b>${scopeLeft.toFixed(2)}s</b></span><span>FALLS <b>${D.attempts}</b></span>`;
             return `${killcamFX}<div class="course-console flight-console" style="gap:10px 14px;">${spinRing}<div><div style="display:flex;gap:12px;align-items:center;"><strong>${mapName} • ${D.isSandbox ? 'SANDBOX' : FLIGHTS[Math.min(D.round, 5) - 1].name + ' (' + Math.min(D.round, D.totalRounds) + '/' + D.totalRounds + ')'}</strong><span>${status}</span>${sbNote}</div>${D.armedT > 0 ? `<div class="fun-bar" style="margin-top:4px;height:5px;"><i style="width:${winPct}%;background:linear-gradient(90deg,#4ade80,#fde047)"></i></div>` : ''}</div></div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.killcamT > 0) { ctx.releaseFire(); ctx.interact('Space'); return; }
+            if (!D.inAir) { ctx.releaseFire(); ctx.interact('KeyE'); return; }
+            if (D.armedT <= 0) {
+                ctx.releaseFire();
+                P.yaw += ctx.dt * 24;
+                ctx.camera.rotation.set(0, P.yaw, 0, 'YXZ');
+                return;
+            }
+            const tg = (D.runners || []).find((r) => r.alive) || (D.runner && D.runner.alive ? D.runner : null);
+            if (tg) {
+                ctx.aimAt(tg.root.position.clone().add(V(0, 1.35, 0)));
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -2071,6 +2091,26 @@
                 return `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>FORM ${D.bowserForm}/3 • ${D.formMeta.name}${actBadge}</span><b>${Math.round(D.bowser.hp)} / ${D.bowser.maxHp}</b></div><div class="fun-bar"><i style="width:${pct}%;background:${grad}"></i></div></div></div>`;
             }
             return `<div class="fun-panel"><div class="mgx-chip"><b>${D.world ? D.world.name : ''}</b></div><div class="mgx-chip">PRISMS <b>${D.ringsTaken}</b></div><div class="mgx-chip">LIFT <b>${D.boostReady ? 'READY [V]' : 'SPENT'}</b></div><div class="mgx-chip">COINS <b>${D.coins}</b></div><div class="mgx-chip">POWER <b>${D.hasGuns ? 'FAMAS + DEAGLE' : D.power.toUpperCase()}</b></div><div class="mgx-chip">GOAL <b>${Math.max(0, Math.round(BO.Player.pos.z - (D.goalZ || -120)))} m</b></div>${D.nearPipe ? '<div class="mgx-chip mgx-hot">PRESS <b>[E / C]</b> ENTER PIPE</div>' : ''}</div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.bowserForm > 0 && D.bowser && D.bowser.alive) {
+                ctx.aimAt(D.bowser.root.position.clone().add(V(0, 1.5, 0)));
+                ctx.ads(false);
+                ctx.fire();
+                ctx.move(-1, 0, false);
+                return;
+            }
+            ctx.releaseFire();
+            const pit = (D.pits || []).find((pt) => pt.z < P.pos.z && (P.pos.z - pt.z) < pt.half + 3.2);
+            if (pit || (D.stageIdx === 2 && P.pos.z < -12 && P.pos.y < 1.2)) {
+                ctx.jump();
+                if (!P.onGround && D.boostReady) ctx.interact('KeyV');
+            }
+            const gz = D.goalZ || -120;
+            ctx.aimAt(V(0, 1.5, gz));
+            ctx.moveToward(0, gz, true, 0.5);
         }
     });
 })(window);

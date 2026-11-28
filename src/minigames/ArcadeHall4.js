@@ -120,6 +120,15 @@
             S.score += bonus;
             const stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.cityHp <= 0 ? 'THE CITY FELL' : D.cityHp >= 80 ? 'GUARDIAN OF THE VALLEY' : 'CITY SAVED', stats: [['CITY LEFT', D.cityHp + '%'], ['CITY BONUS', bonus], ['SPLITS', D.splits], ['SMASHED', D.smashed], ['LANDED', D.landed], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const mets = (S.targets || []).filter((t) => t.alive && t.size);
+            if (!mets.length) { ctx.releaseFire(); return; }
+            mets.sort((a, b) => a.root.position.y - b.root.position.y);
+            ctx.aimAt(mets[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -555,6 +564,16 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.leviathans >= 2 || D.gold >= 3 ? 'MASTER LAGOON ANGLER' : 'GONE FISHING', stats: [['TOTAL CAUGHT', D.caught], ['GOLDEN KOI', D.gold], ['TROPHY LEVIATHANS', D.leviathans], ['JUNK / PUFFERS', D.boots], ['WATER SPLASHES', D.splashes], ['BEST STREAK', S.maxCombo]], xp: Math.round(135 + S.score * 0.04 + stars * 130) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const good = (S.targets || []).filter((t) => t.alive && t.kind && t.kind !== 'boot' && t.kind !== 'puffer' && t.root.position.y > 0.35);
+            if (!good.length) { ctx.releaseFire(); return; }
+            const rank = { leviathan: 4, gold: 3, bass: 2, trout: 1 };
+            good.sort((a, b) => (rank[b.kind] || 0) - (rank[a.kind] || 0));
+            ctx.aimAt(good[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -667,6 +686,48 @@
             S.score = D.mine * 10 + D.stuns * 150;
             const stars = this.stars.filter((th) => pct >= th).length;
             return { score: S.score, stars, saveExtra: { pct }, title: D.mine > D.rival ? 'WALL CLAIMED' : 'OUT-PAINTED', stats: [['YOUR COVERAGE', pct + '%'], ['RIVAL COVERAGE', Math.round(D.rival / N * 100) + '%'], ['DRONE STUNS', D.stuns], ['SHOTS', S.shots]], noGraph: true, xp: Math.round(120 + pct * 6 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const activeDrone = (D.drones || []).find((d) => d.alive && d.stun <= 0);
+            if (activeDrone && BO.Player.fireCooldown <= 0) {
+                ctx.aimAt(activeDrone.root.position);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            let bestCell = null, bestPri = 0;
+            for (let y = 1; y < PW.rows; y += 3) {
+                for (let x = 1; x < PW.cols; x += 3) {
+                    let pri = 0;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            const xx = x + dx, yy = y + dy;
+                            if (xx >= 0 && xx < PW.cols && yy >= 0 && yy < PW.rows) {
+                                const o = D.owner[yy * PW.cols + xx];
+                                if (o === 2) pri += 3;
+                                else if (o === 0) pri += 2;
+                            }
+                        }
+                    }
+                    if (pri > bestPri) { bestPri = pri; bestCell = [x, y]; }
+                }
+            }
+            if (!bestCell) {
+                for (let k = 0; k < D.owner.length; k++) {
+                    if (D.owner[k] !== 1) { bestCell = [k % PW.cols, Math.floor(k / PW.cols)]; break; }
+                }
+            }
+            if (bestCell) {
+                const wx = ((bestCell[0] + 0.5) / PW.cols) * PW.w - PW.w / 2;
+                const wy = PW.cy + PW.h / 2 - ((bestCell[1] + 0.5) / PW.rows) * PW.h;
+                ctx.aimAt(V(wx, wy, PW.z));
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     }));
 
@@ -806,6 +867,24 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.cracked >= 6 ? 'MASTER SAFECRACKER' : D.cracked ? 'IN AND OUT' : 'ALARM BELLS', stats: [['SAFES CRACKED', D.cracked], ['SAFES JAMMED', D.jams], ['PERFECT CLICKS', D.perfect], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.opening > 0 || !D.dial || (D._qaShotT && (S.t - D._qaShotT) < 0.25) || BO.Player.fireCooldown > 0) {
+                ctx.releaseFire();
+                return;
+            }
+            const off = Math.abs(wrapA(D.ang));
+            const wp = D.dial.getWorldPosition(V(0, 0, 0));
+            ctx.aimAt(wp);
+            ctx.ads(false);
+            if (off <= D.tol * 0.5) {
+                D._qaShotT = S.t;
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     }));
 })(window);

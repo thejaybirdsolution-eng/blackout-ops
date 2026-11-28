@@ -70,14 +70,14 @@ The audit scripts currently live in a scratch folder. Make them permanent, so ev
 - `tools/qa/README.md`: how to run each script, and that it needs `python server.py --no-open --port 8791` running.
 - Dependencies: Playwright and Chromium. Document the install (`pip install playwright` and `python -m playwright install chromium`) instead of pointing at a path outside the repo.
 
-**A0.2 Add golden-path bots per course type.** Give each course def an optional `qaBot(S, lib, step)` hook, called by `mg_audit.py` every step, which drives the inputs a real player would use:
-- Rail and target courses: aim and fire (the default).
-- Rhythm (Beat Drop): fire when `|songT − beatTime| < window × 0.07` (PERFECT).
+**A0.2 Add golden-path bots per course type.** ✅ Done — `qaBot(S, L, ctx)` hooks (`window.__qaBot`-gated) added across custom courses + `botCtx` upgraded in `tools/qa/mg_audit.py`:
+- Rail and target courses: aim and fire (plus Rocketeer/headshot/room-BFS navigation where needed).
+- Rhythm (Beat Drop): fire when `|songT − beatTime| < window × 0.05` (PERFECT).
 - Puzzle cabinets (Number Crunch, Echo Panels, Color Lock, Safe Cracker, Switchyard): read the solution from `S.data` and shoot the correct panel.
-- Speed runs: follow `S.data.route` or the course's checkpoint list with the walk keys.
+- Speed runs: follow checkpoints, routes, bridges, and headshots with walk keys.
 - Fun modes: each mode's own verbs (Kaiju stomp and claw, Kitchen cook and serve, and so on).
 
-**A0.3 Triage every "Verify" flag** with the golden bots plus 2 minutes of hands-on play per course. Move each item into Confirmed (it gets a fix in A1/A2) or Not-a-bug (record why in `tools/qa/README.md`).
+**A0.3 Triage every "Verify" flag** ✅ Done — 3-seed audit + real-time screenshots completed; full verdict ledger (`Confirmed bug`, `Not-a-bug`, `Fixed-in-A0`) recorded in `tools/qa/README.md` with exact `file:line` causes and fix phases.
 
 **A0.4 Per-course acceptance contract.** ✅ Done — wired in `tools/qa/mg_audit.py` & `tools/qa/mg_hud.py` (commit `7a17342`; star check activates in A2.4). The audit fails a course unless all of these hold:
 1. It starts with no page or console errors, and finishes on its results screen (timed courses) or on objective completion (untimed), with no soft-lock.

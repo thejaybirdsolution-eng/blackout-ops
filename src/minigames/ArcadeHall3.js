@@ -238,6 +238,16 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.lives > 0 ? 'STILL JUGGLING' : 'SMASHED', stats: [['BUMPS', D.bumps], ['BEST CHAIN', D.bestChain], ['BOTTLES', D.launched], ['LIVES LEFT', Math.max(0, D.lives)], ['BEST STREAK', S.maxCombo], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const live = (S.data.bottles || []).filter((b) => b.alive && b.vel !== undefined);
+            if (!live.length) { ctx.releaseFire(); return; }
+            live.sort((a, b) => (a.root.position.y + a.vel.y * 0.16) - (b.root.position.y + b.vel.y * 0.16));
+            const b = live[0];
+            ctx.aimAt(b.root.position.clone().add(V(0, 0.22, 0)));
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -573,6 +583,20 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: stars >= 3 ? 'PRISM REACTOR GRANDMASTER' : 'REACTOR CYCLE COMPLETE', stats: [['VALID HITS', D.right], ['CHAIN ZAPS', D.chainZaps], ['FAULTS', D.wrong], ['BEST STREAK', S.maxCombo], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']], xp: Math.round(135 + S.score * 0.04 + stars * 130) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const cands = (D.slots || []).filter((t) => t && t.alive && t.specialKind !== 'skull' && (D.feverT > 0 || t.ci === D.live || (t.specialKind === 'prism' && S.t > 10 && S.t < 45)));
+            if (!cands.length) { ctx.releaseFire(); return; }
+            cands.sort((a, b) => {
+                const pa = a.specialKind === 'chain' ? 2 : a.specialKind === 'prism' ? 0 : 1;
+                const pb = b.specialKind === 'chain' ? 2 : b.specialKind === 'prism' ? 0 : 1;
+                return pb - pa;
+            });
+            ctx.aimAt(cands[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -682,6 +706,15 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: stars >= 3 ? 'HUMAN CALCULATOR' : 'TIME!', stats: [['SETS CLEARED', D.sets], ['LARGEST SET', D.size - (D.next > D.size ? 0 : 1)], ['WRONG POPS', D.wrong], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const tg = (D.set || []).find((t) => t.alive && t.num === D.next);
+            if (!tg || BO.Player.fireCooldown > 0) { ctx.releaseFire(); return; }
+            ctx.aimAt(tg.root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -795,6 +828,18 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.best >= 10 ? 'PERFECT RECALL' : 'GAME OVER', stats: [['LONGEST SEQUENCE', D.best], ['ROUNDS', D.rounds], ['LIVES LEFT', Math.max(0, D.lives)], ['TIME', BO.Math.formatTime(S.t)]], noGraph: true, xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase !== 'input' || !D.seq || D.input >= D.seq.length) { ctx.releaseFire(); return; }
+            if (BO.Player.fireCooldown > 0 || (D._qaLastT && (S.t - D._qaLastT) < 0.14)) { ctx.releaseFire(); return; }
+            const p = D.panels && D.panels[D.seq[D.input]];
+            if (!p) { ctx.releaseFire(); return; }
+            ctx.aimAt(p.root.position);
+            ctx.ads(false);
+            D._qaLastT = S.t;
+            ctx.fire();
         }
     }));
 
@@ -974,6 +1019,26 @@
         dispose(S) {
             if (BO.MinigameAudio) BO.MinigameAudio.stop();
             for (const c of S.data.carts || []) S.scene.remove(c.mesh);
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            for (let i = 0; i < (D.switches || []).length; i++) {
+                const sw = D.switches[i];
+                if (!sw || sw.cd > 0 || (sw._qaFlipT && (S.t - sw._qaFlipT) < 0.25)) continue;
+                const active = (D.carts || []).filter((c) => !c.exit && c.lane === i).sort((a, b) => b.z - a.z);
+                if (!active.length) continue;
+                const lead = active[0];
+                const wantBank = !(lead.kind === 'tnt' || lead.kind === 'double_tnt');
+                if (sw.toBank !== wantBank) {
+                    ctx.aimAt(sw.root.position);
+                    ctx.ads(false);
+                    sw._qaFlipT = S.t;
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.releaseFire();
         }
     }));
 })(window);

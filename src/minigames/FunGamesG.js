@@ -517,6 +517,23 @@
                 stats: [['ARENA KILLS', D.killsCount], ['SPARTACUS REX', D.bossSlain ? 'VANQUISHED' : D.bossSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.tauntCd <= 0) ctx.interact('KeyE');
+            const foes = (D.foes || []).filter((f) => f.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            const ch = (D.chariots || []).find((c) => c.tgt.alive);
+            const tg = foes[0] || ch;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, 1.35, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.045) % TAU;
+            ctx.moveToward(Math.cos(ang) * 10, Math.sin(ang) * 10, true, 0.5);
         }
     });
 
@@ -1233,6 +1250,39 @@
                 stats: [['HULL BREACHES WELDED', D.welds + ' / 4'], ['CARRIER CORES DESTROYED', D.coresDestroyed + ' / 3'], ['STATION O2 REMAINING', Math.ceil(D.o2) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const br = (D.breaches || []).find((b) => b.ruptured);
+            if (br) {
+                const dist = P.pos.distanceTo(br.pos);
+                ctx.aimAt(br.pos.clone().add(V(0, 0.5, 0)));
+                ctx.holdKey('Space', br.pos.y > P.pos.y + 0.7);
+                ctx.holdKey('KeyC', br.pos.y < P.pos.y - 0.7);
+                if (dist > 3.6) {
+                    ctx.releaseFire();
+                    ctx.moveToward(br.pos.x, br.pos.z, true, 2.0);
+                } else {
+                    ctx.move(0, 0, false);
+                    P.triggerHeld = true;
+                    ctx.fire();
+                }
+                return;
+            }
+            ctx.holdKey('Space', false);
+            ctx.holdKey('KeyC', false);
+            ctx.move(0, 0, false);
+            const core = D.carrier && !D.carrierDown && (D.carrier.cores || []).find((c) => c.tgt.alive);
+            const drone = (D.drones || []).find((d) => d.tgt.alive);
+            const tg = core ? core.tgt : (drone ? drone.tgt : null);
+            if (tg) {
+                ctx.aimAt(tg.basePos || tg.root.position);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 })(window);

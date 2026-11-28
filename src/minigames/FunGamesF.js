@@ -611,6 +611,21 @@
                 stats: [['TAN FORCES DEFEATED', D.waveKilled], ['TAN BARON BIPLANE', D.biplaneDown ? 'SHOT DOWN' : D.biplaneSpawned ? 'SURVIVED' : 'NOT REACHED'], ['HQ FLAG INTEGRITY', Math.ceil(D.flagHp) + '%']],
                 xp: Math.round(175 + S.score * 0.032 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.allyCd <= 0) ctx.interact('KeyQ');
+            const bp = D.biplane && D.biplane.tgt.alive ? D.biplane : null;
+            const foes = (D.enemies || []).filter((e) => e.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(D.hqPos) - b.tgt.basePos.distanceToSquared(D.hqPos));
+            const aim = bp ? bp.tgt.basePos.clone() : (foes[0] ? foes[0].tgt.basePos.clone().add(V(0, 1.0, 0)) : null);
+            if (aim) {
+                ctx.aimAt(aim);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -1034,6 +1049,23 @@
                 stats: [['CHECKMATE DELIVERED', D.checkmate ? 'YES' : 'NO'], ['BLACK PIECES CAPTURED', S.kills], ['WHITE KING INTEGRITY', Math.ceil(D.whiteKingHp) + '%']],
                 xp: Math.round(180 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.commandCd <= 0) ctx.interact('KeyE');
+            const guardUp = this._royalGuardAlive(S);
+            const cands = (D.blackPieces || []).filter((bp) => bp.tgt.alive && (bp.role !== 'king' || !guardUp));
+            cands.sort((a, b) => a.tgt.basePos.distanceToSquared(D.whiteKingPos) - b.tgt.basePos.distanceToSquared(D.whiteKingPos));
+            if (cands.length) {
+                ctx.aimAt(cands[0].tgt.basePos.clone().add(V(0, 1.4, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.04) % TAU;
+            ctx.moveToward(Math.cos(ang) * 8, 8 + Math.sin(ang) * 3, true, 0.5);
         }
     });
 
@@ -1511,6 +1543,22 @@
                 stats: [['SPECTERS CAPTURED', D.captured], ['LORD VOLTAIRE', D.bossTrapped ? 'SEALED' : D.bossSpawned ? 'ESCAPED' : 'NOT SUMMONED'], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(180 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.overheated) { P.triggerHeld = false; ctx.interact('KeyR'); return; }
+            const tg = (D.boss && D.ghosts.includes(D.boss)) ? D.boss : (D.ghosts && D.ghosts[0]);
+            if (!tg) { P.triggerHeld = false; ctx.move(0, 0, false); return; }
+            ctx.aimAt(tg.pos.clone().add(V(0, 1.1, 0)));
+            P.triggerHeld = true;
+            const dist = tg.pos.distanceTo(P.pos);
+            if (dist > 14) ctx.moveToward(tg.pos.x, tg.pos.z, true, 8);
+            else ctx.move(0, 0, false);
+            const thr = tg.spec && tg.spec.boss ? 0.25 : 0.45;
+            if (D.trapCd <= 0 && (tg.stamina / (tg.maxStamina || 100)) <= thr && dist < 4.5) {
+                ctx.interact('KeyE');
+            }
         }
     });
 })(window);

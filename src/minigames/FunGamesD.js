@@ -720,6 +720,25 @@
                 stats: [['MIMICS BUSTED', (10 - D.mimicsLeft) + ' / 10'], ['REAL PROPS BROKEN', D.falseShots], ['SONAR PINGS', D.pings], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(160 + S.score * 0.04 + stars * 140)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            if (D.sonarCd <= 0) ctx.interact('KeyE');
+            const mimics = (S.targets || []).filter((t) => t.isToyProp && t.isMimic && t.alive);
+            if (!mimics.length) { ctx.releaseFire(); ctx.move(0, 0, false); return; }
+            mimics.sort((a, b) => a.root.position.distanceToSquared(ctx.P.pos) - b.root.position.distanceToSquared(ctx.P.pos));
+            const m = mimics[0];
+            const aim = m.root.position.clone().add(V(0, 0.72, 0));
+            const los = BO.World.hasLineOfSight(cx, cy, cz, aim.x, aim.y, aim.z);
+            ctx.aimAt(aim);
+            if (!los || aim.distanceTo(ctx.P.pos) > 10) {
+                ctx.moveToward(aim.x, aim.z, true, 3.0);
+            } else {
+                ctx.move(0, 0, false);
+            }
+            if (los) { ctx.ads(false); ctx.fire(); }
+            else ctx.releaseFire();
         }
     });
 
@@ -1339,6 +1358,28 @@
                 stats: [['SKYSCRAPERS RAZED', D.destroyedBldgs + ' / ' + D.totalBldgs], ['MECHA-TITAN MK-IX', won ? 'DESTROYED' : D.mechaSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['TOTAL KILLS', S.kills]],
                 xp: Math.round(180 + S.score * 0.035 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, kj = D.kj;
+            if (kj && kj.stompCd <= 0) ctx.interact('Space');
+            if (kj && (kj.meteorCd || 0) <= 0) ctx.interact('KeyE');
+            if (kj && kj.pulseCd <= 0) ctx.interact('KeyQ');
+            const m = D.mecha && D.mecha.alive ? D.mecha : null;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (m) {
+                const aim = m.root.position.clone().add(V(0, 12, 0));
+                ctx.aimAt(aim);
+                ctx.moveToward(m.root.position.x, m.root.position.z, true, 16);
+                ctx.fire();
+            } else if (best) {
+                ctx.aimAt(best.pos);
+                ctx.moveToward(best.pos.x, best.pos.z, true, 8);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+                ctx.move(1, 0, true);
+            }
         }
     });
 })(window);

@@ -1020,6 +1020,23 @@
                 <div class="mgx-chip ${S.data.thermal ? 'mgx-hot' : ''}">[Q] FLIR <b>${S.data.thermal ? 'ON' : 'OFF'}</b></div>
                 ${S.data.rpgLocks > 0 ? `<div class="mgx-chip mgx-bad">⚠ RPG LOCK <b>${S.data.rpgLocks}</b></div>` : ''}
             </div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const cands = (S.targets || []).filter((t) => t.alive && !t.penalty);
+            cands.sort((a, b) => (b.isRocketeer ? 1 : 0) - (a.isRocketeer ? 1 : 0));
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            for (const t of cands) {
+                const pos = t.root.position.clone().add(V(0, 1.35, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, pos.x, pos.y, pos.z)) {
+                    ctx.aimAt(pos);
+                    ctx.ads(false);
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.ads(false);
+            ctx.releaseFire();
         }
     });
 
@@ -1412,6 +1429,15 @@
                     }));
                 });
             });
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            const pos = best.ent.bonus ? best.pos : best.ent.root.position.clone().add(V(0, 1.2, 0));
+            ctx.aimAt(pos);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 })(window);

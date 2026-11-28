@@ -582,6 +582,28 @@
         hud(S) {
             const D = S.data, b = BIRDS[D.selected];
             return `<div class="course-console" style="border-bottom-color:#ef4444"><strong>🐦 ${b.name} (${b.role})</strong><span>DRAW <b>${Math.round(D.charge * 100)}%</b></span><span>WIND <b>${(D.wind < 0 ? '← ' : '→ ') + Math.abs(D.wind).toFixed(1)}</b></span><span>PIGS LEFT <b>${D.pigs.length - D.knocked} / ${D.pigs.length}</b></span><span>🥚 EGGS <b>${D.eggsTaken || 0}/3</b></span><span>[1-4] SWITCH BIRD</span></div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const pig = (D.pigs || []).find((p) => !p.dead);
+            if (!pig) { P.triggerHeld = false; return; }
+            if (D.activeShot && D.activeShot.model.visible) {
+                if (!D.activeShot.usedAbility) {
+                    const dist = D.activeShot.model.position.distanceTo(pig.g.position);
+                    if (dist < 10) P.triggerHeld = !D.drawing;
+                }
+                return;
+            }
+            const target = pig.g.position.clone();
+            const d = target.distanceTo(D.origin || P.pos);
+            target.y += Math.min(9.5, d * 0.16);
+            ctx.aimAt(target);
+            if (!D.drawing || D.charge < 0.92) {
+                P.triggerHeld = true;
+            } else {
+                P.triggerHeld = false;
+            }
         }
     });
 })(window.BO);

@@ -479,6 +479,27 @@
                 stats: [['SYNDICATE BIKERS & VTOLS', D.killsCount], ['VALKYRIE GUNSHIP', D.gunshipDown ? 'DESTROYED' : D.gunshipSpawned ? 'ESCAPED' : 'NOT INTERCEPTED'], ['HOVERBIKE HULL', Math.ceil(D.bikeHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.nitroCd <= 0) ctx.interact('KeyQ');
+            if ((D.empCd || 0) <= 0 && (D.bikers || []).some((b) => b.tgt.alive)) ctx.interact('KeyF');
+            const closeBiker = (D.bikers || []).find((b) => b.tgt.alive && Math.abs(b.tgt.basePos.x - D.bikeX) < 3.5 && Math.abs(b.tgt.basePos.z - 12) < 6);
+            if (closeBiker && D.katanaCd <= 0) ctx.interact('KeyE');
+            const gs = D.gunship && D.gunship.tgt.alive ? D.gunship : null;
+            const bk = (D.bikers || []).find((b) => b.tgt.alive);
+            const tg = gs || bk;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isGunship ? 0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const wantX = (D.boosts && D.boosts[0] && D.boosts[0].z < 12) ? D.boosts[0].x : 0;
+            const dx = wantX - D.bikeX;
+            ctx.move(0, dx > 0.6 ? 1 : dx < -0.6 ? -1 : 0, false);
         }
     });
 
@@ -901,6 +922,40 @@
                 stats: [['PINBALLS SHATTERED', D.ballsShattered], ['MULTIBALL JACKPOTS', D.jackpots], ['PINBALL WIZARD BOSS', D.wizardDown ? 'DEFEATED' : D.wizardSpawned ? 'SURVIVED' : 'NOT SUMMONED']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (P.pos.x > 13.0) {
+                const wx = P.pos.z > -18.5 ? 16.5 : 8.0;
+                const wz = -22.0;
+                ctx.aimAt(V(wx, 1.5, wz));
+                ctx.moveToward(wx, wz, true, 0.5);
+                if (P.pos.z > 10) ctx.interact('Space');
+                ctx.releaseFire();
+                return;
+            }
+            if (D.nudgeCd <= 0) ctx.interact('KeyF');
+            if ((D.balls || []).some((b) => b.tgt.alive && b.tgt.basePos.z > 10)) {
+                ctx.interact('KeyQ');
+                ctx.interact('KeyE');
+            }
+            const wz = D.wizard && D.wizard.tgt.alive ? D.wizard : null;
+            const mlIdx = (D.magicLit || []).findIndex((lit) => !lit);
+            const ml = mlIdx >= 0 && D.magicLetters && D.magicLetters[mlIdx] ? D.magicLetters[mlIdx] : null;
+            const ball = (D.balls || []).find((b) => b.tgt.alive);
+            const aim = wz ? wz.tgt.basePos.clone().add(V(0, 2.2, 0))
+                : ball ? ball.tgt.basePos.clone()
+                : ml ? ml.tgt.basePos.clone().add(V(0, 0.5, 0)) : null;
+            if (aim) {
+                ctx.aimAt(aim);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (!aim) ctx.move(0, 0, false);
+            else ctx.moveToward(0, 4, true, 2.0);
         }
     });
 })(window);

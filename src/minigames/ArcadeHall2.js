@@ -507,6 +507,37 @@
                 noGraph: true,
                 xp: Math.round(120 + score * 0.03 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, me = D.balls && D.balls[0];
+            if (!me || !me.alive || me.falling) { ctx.move(0, 0, false); return; }
+            const rc = Math.hypot(me.pos.x, me.pos.z);
+            const others = D.balls.filter((o) => o !== me && o.alive && !o.falling);
+            let gx = 0, gz = 0;
+            if (rc > D.platR - 6.0) {
+                gx = 0; gz = 0;
+            } else if (D.orb && Math.hypot(D.orb.x, D.orb.z) < D.platR - 3.5) {
+                gx = D.orb.x; gz = D.orb.z;
+            } else if (others.length) {
+                others.sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                gx = others[0].pos.x; gz = others[0].pos.z;
+            }
+            const dx = gx - me.pos.x, dz = gz - me.pos.z;
+            ctx.P.yaw = Math.atan2(-dx, -dz);
+            ctx.camera.rotation.set(-0.32, ctx.P.yaw, 0, 'YXZ');
+            ctx.moveToward(gx, gz, false, 0.8);
+            if (MG.state === 'running' && others.length) {
+                others.sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                const near = others[0];
+                const d = near.pos.distanceTo(me.pos);
+                if (rc <= D.platR - 4.5) {
+                    const ndx = near.pos.x - me.pos.x, ndz = near.pos.z - me.pos.z;
+                    ctx.P.yaw = Math.atan2(-ndx, -ndz);
+                    if (d < 3.6 && me.punchCd <= 0) brawlPunch(S, me);
+                    else if (d > 4.2 && d < 8.5 && me.dashCd <= 0 && rc < D.platR - 6.0) brawlDash(S, me);
+                }
+            }
         }
     });
 
@@ -905,6 +936,25 @@
                 onShow: (el) => drawHeat(el.querySelector('#mgx-heat'), shots),
                 xp: Math.round(120 + S.score * 0.04 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, ph = aimPhase(S);
+            if (ph === 'track' && D.tracker && D.tracker.center) {
+                ctx.aimAt(D.tracker.center);
+                ctx.ads(false);
+                ctx.releaseFire();
+                return;
+            }
+            const a = D.active;
+            if (a && a.alive) {
+                const pos = a.worldCenter ? a.worldCenter() : a.root.position.clone();
+                ctx.aimAt(pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -1458,6 +1508,40 @@
                 noGraph: true,
                 xp: Math.round(120 + D.completed * 120 + stars * 100)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase === 'brief') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                ctx.interact('Space');
+                return;
+            }
+            if (D.phase !== 'live' || !D.targetsLeft || !D.targetsLeft.length) {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                return;
+            }
+            const tg = D.targetsLeft.find((t) => t.alive) || D.targetsLeft[0];
+            if (!tg || !tg.alive) { ctx.releaseFire(); return; }
+            const aimPos = tg.root.position.clone().add(V(0, 1.52, 0));
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            const clear = BO.World.hasLineOfSight(cx, cy, cz, aimPos.x, aimPos.y, aimPos.z);
+            const dx = aimPos.x - cx;
+            if (!clear && Math.abs(dx) > 0.6) {
+                ctx.releaseFire();
+                ctx.move(0, dx > 0 ? 1 : -1, false);
+                return;
+            }
+            ctx.move(0, 0, false);
+            if (clear) {
+                ctx.aimAt(aimPos);
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 })(window);

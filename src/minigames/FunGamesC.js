@@ -923,6 +923,23 @@
             if (S.data.questUi) S.data.questUi.remove();
             if (S.data.compassUi) S.data.compassUi.remove();
             if (S.data.mapBox) S.data.mapBox.remove();
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            ctx.releaseFire();
+            if (D.mode === 'battle') {
+                ctx.move(0, 0, false);
+                const u = D.party[D.turnIdx];
+                if (!D.busy && u && u.atb >= 100 && D.subMenu === 'main') ctx.interact('Digit1');
+                return;
+            }
+            if (D.mode !== 'explore') { ctx.move(0, 0, false); return; }
+            const order = [!D.quests.elder && 'elder', !D.quests.aria && 'aria', !D.quests.vex && 'vex', !D.quests.titus && 'titus', 'sanctum'].find(Boolean);
+            const npc = (D.npcs || []).find((n) => n.id === order);
+            if (!npc) return;
+            ctx.aimAt(V(npc.pos.x, 1.5, npc.pos.z));
+            if (ctx.moveToward(npc.pos.x, npc.pos.z, true, 3.0)) ctx.interact('KeyE');
         }
     });
 
@@ -1409,6 +1426,22 @@
             const tempChip = D.entrant && D.entrant.tempScanned ? `<div class="mgx-chip ${parseFloat(D.entrant.tempC) >= 38.5 ? 'mgx-bad' : 'mgx-hot'}">${gaugeIco}TEMP <b>${D.entrant.tempC}°C</b></div>` : `<div class="mgx-chip">${gaugeIco}TEMP <b>[T] SCAN</b></div>`;
             return `<div class="fun-panel"><div class="mgx-chip">${bioIco}SURVIVORS <b>${healthy}</b></div><div class="mgx-chip ${inf > 0 ? 'mgx-bad' : ''}">${lockIco}OUTBREAKS <b>${inf}</b></div><div class="mgx-chip ${holdingMag ? 'mgx-hot' : ''}">${holdingMag ? '🔎 <b>MAGNIFIER [RMB]</b>' : `AMMO <b>${ammo}</b>`}</div>${tempChip}<div class="mgx-chip">${bioIco}${D.uvOn ? 'UV ON' : 'STD LIGHT'}</div><div class="mgx-chip"><b>[2]</b> LENS • <b>[F]</b> MANUAL • <b>[E]</b> IN / <b>[X]</b> DENY</div></div>
             ${D.entrant ? `<div class="fun-panel" style="margin-top:4px;font-size:11.5px;color:#fde68a;"><b>${D.entrant.vName}:</b> ${esc(D.dialogTxt)}</div>` : ''}`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const inf = (D.survivors || []).find((s) => s.infected && s.tg && s.tg.alive);
+            if (inf) {
+                ctx.aimAt(inf.fig.root.position.clone().add(V(0, 1.35, 0)));
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            ctx.releaseFire();
+            if (D.entrant && D.entrant.walkZ >= -7.3) {
+                if (!D.entrant.tempScanned) ctx.interact('KeyT');
+                else ctx.interact(D.entrant.infected ? 'KeyX' : 'KeyE');
+            }
         }
     });
 })(window);

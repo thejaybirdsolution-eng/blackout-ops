@@ -133,12 +133,18 @@ RUN_COURSE_JS = r"""(cfg) => {
             }
         };
 
+        let curStepEntities = [];
         const botCtx = {
             P,
             camera: cam,
             step: 0,
             dt,
             aimAt: aimAtVec,
+            aimAtObj: (obj) => {
+                const c = getEntityCenter(obj, obj && (obj.root || obj));
+                if (c) aimAtVec(c);
+                return c;
+            },
             fire: () => {
                 try {
                     BO.Combat.handleFireInput(false, false);
@@ -147,6 +153,17 @@ RUN_COURSE_JS = r"""(cfg) => {
                     pushErr('fire', e);
                 }
             },
+            releaseFire: () => {
+                P.triggerHeld = false;
+                try {
+                    BO.Combat.handleFireInput(false, false);
+                } catch (e) {
+                    pushErr('releaseFire', e);
+                }
+            },
+            ads: (on = true) => {
+                P.adsHeld = !!on;
+            },
             move: (forward = 0, strafe = 0, sprint = false) => {
                 P.keys['KeyW'] = forward > 0;
                 P.keys['KeyS'] = forward < 0;
@@ -154,15 +171,59 @@ RUN_COURSE_JS = r"""(cfg) => {
                 P.keys['KeyA'] = strafe < 0;
                 P.keys['ShiftLeft'] = !!sprint;
             },
+            moveToward: (tx, tz, sprint = true, stopDist = 0.8) => {
+                const dx = tx - P.pos.x;
+                const dz = tz - P.pos.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist <= stopDist) {
+                    P.keys['KeyW'] = P.keys['KeyS'] = P.keys['KeyA'] = P.keys['KeyD'] = P.keys['ShiftLeft'] = false;
+                    return true;
+                }
+                const ndx = dx / dist;
+                const ndz = dz / dist;
+                const fwdDot = ndx * (-Math.sin(P.yaw)) + ndz * (-Math.cos(P.yaw));
+                const rightDot = ndx * Math.cos(P.yaw) + ndz * (-Math.sin(P.yaw));
+                P.keys['KeyW'] = fwdDot > 0.25;
+                P.keys['KeyS'] = fwdDot < -0.25;
+                P.keys['KeyD'] = rightDot > 0.25;
+                P.keys['KeyA'] = rightDot < -0.25;
+                P.keys['ShiftLeft'] = !!sprint;
+                return false;
+            },
             jump: () => {
                 P.keys['Space'] = true;
             },
+            holdKey: (code, down = true) => {
+                P.keys[code] = !!down;
+            },
             interact: (code = 'KeyE') => {
                 try {
-                    if (def.onKey) def.onKey(S, code, MG.lib);
+                    if (def.onKey) {
+                        def.onKey(S, code, MG.lib);
+                    } else {
+                        const k = code.startsWith('Key') ? code.slice(3).toLowerCase()
+                            : (code.startsWith('Digit') ? code.slice(5) : code);
+                        window.dispatchEvent(new KeyboardEvent('keydown', { code, key: k, bubbles: true }));
+                    }
                 } catch (e) {
                     pushErr('interact', e);
                 }
+            },
+            nearestTarget: (filterFn) => {
+                let best = null;
+                let bestD2 = Infinity;
+                const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+                for (const item of curStepEntities) {
+                    if (filterFn && !filterFn(item.ent, item.pos)) continue;
+                    const los = BO.World.hasLineOfSight(cx, cy, cz, item.pos.x, item.pos.y, item.pos.z);
+                    if (!los) continue;
+                    const d2 = (item.pos.x - cx) ** 2 + (item.pos.y - cy) ** 2 + (item.pos.z - cz) ** 2;
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        best = { ent: item.ent, pos: item.pos, distSq: d2 };
+                    }
+                }
+                return best;
             },
         };
 
@@ -179,6 +240,7 @@ RUN_COURSE_JS = r"""(cfg) => {
 
             // Gather living non-penalty targets from Session.targets and Combat.targetPool
             const stepEntities = [];
+            curStepEntities = stepEntities;
             const stepSeen = new Set();
             const addCand = (ent, mesh) => {
                 if (!ent || stepSeen.has(ent)) return;
@@ -332,6 +394,13 @@ RUN_COURSE_JS = r"""(cfg) => {
         };
     } finally {
         window.__qaBot = false;
+        if (BO && BO.Player && BO.Player.keys) {
+            for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Space', 'KeyF', 'KeyE', 'KeyQ', 'KeyR']) {
+                BO.Player.keys[k] = false;
+            }
+            BO.Player.triggerHeld = false;
+            BO.Player.adsHeld = false;
+        }
         app._loop = origLoop;
         try { app.exitToMenu(); } catch (e) { simErrors.push('exitToMenu: ' + (e && e.message ? e.message : String(e))); }
     }
@@ -371,7 +440,7 @@ def evaluate_contract(row: dict[str, Any], check_stars: bool = False) -> list[st
     if bearing is not None and not row.get("firstLook") and bearing > 35.0:
         reasons.append(f"A0.4.2_first_target_bearing({bearing}deg>35)")
 
-    if not row.get("isRail") and row.get("minY", sp["y"]) < sp["y"] - 3.0:
+    if not row.get("isRail") and row.get("minY", sp["y"]) < min(0.0, sp["y"]) - 3.0:
         reasons.append(f"A0.4.3_fell(minY={row.get('minY')},spawnY={sp['y']})")
 
     nv = row.get("neverVisible", 0)

@@ -777,6 +777,40 @@
             S.data.zombies = [];
             for (const pr of S.data.projectiles || []) S.scene.remove(pr.mesh);
             S.data.projectiles = [];
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.phase === 'rest') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                if (D.heals > 0 && (P.hp < P.maxHp * 0.65 || P.armor < 40)) ctx.interact('KeyH');
+                if (D.blessingCharges > 0) ctx.interact('Digit1');
+                ctx.interact('KeyN');
+                return;
+            }
+            const bz = D.boss;
+            if (!bz || !bz.alive || D.phase !== 'fight') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                return;
+            }
+            const minions = (D.zombies || []).filter((z) => z.mgMinion && z.alive);
+            const tg = minions[0] || bz;
+            if (!ctx.aimAtObj(tg)) {
+                ctx.aimAt(V(tg.pos.x, tg.pos.y + 1.4, tg.pos.z));
+            }
+            const dx = P.pos.x - bz.pos.x, dz = P.pos.z - bz.pos.z;
+            const d = Math.hypot(dx, dz) || 1;
+            const r = Math.hypot(P.pos.x, P.pos.z);
+            const tx = -dz / d, tz = dx / d;
+            const away = d < Math.max(10, (bz.radius || 2) + 7) ? 1 : (d > 16 ? -0.6 : 0);
+            const inRad = r > ARENA_R - 4 ? -1.4 : 0;
+            const wx = tx + (dx / d) * away + (P.pos.x / (r || 1)) * inRad;
+            const wz = tz + (dz / d) * away + (P.pos.z / (r || 1)) * inRad;
+            ctx.moveToward(P.pos.x + wx * 4, P.pos.z + wz * 4, true, 0.05);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 

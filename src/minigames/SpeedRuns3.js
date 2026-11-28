@@ -533,7 +533,36 @@
             const left = (S.data.guards || []).filter((g) => g.alive).length;
             return SR.panel(SR.chip('GUARDS', left) + SR.chip('SCROLLS', S.data.scrollsGot + ' / 3') + SR.chip('SHOGUN', S.data.shogunDown ? 'SLAIN' : 'ALIVE') + SR.chip('SHURIKEN [F]', S.data.shurikenLeft) + SR.chip('SMOKE [Q]', S.data.smokeLeft), S);
         },
-        stats: (S) => [['GUARDS SLAIN', S.data.stealthKills + ' / ' + (S.data.guards || []).length], ['SCROLLS STOLEN', S.data.scrollsGot + ' / 3'], ['SHOGUN', S.data.shogunDown ? 'ASSASSINATED' : 'ALIVE'], ['TIMES SPOTTED', S.data.spotted]]
+        stats: (S) => [['GUARDS SLAIN', S.data.stealthKills + ' / ' + (S.data.guards || []).length], ['SCROLLS STOLEN', S.data.scrollsGot + ' / 3'], ['SHOGUN', S.data.shogunDown ? 'ASSASSINATED' : 'ALIVE'], ['TIMES SPOTTED', S.data.spotted]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            ctx.releaseFire();
+            const nearGuard = (D.guards || []).find((g) => g.alive && g.root.position.distanceTo(P.pos) < 10);
+            if (nearGuard && D.shurikenLeft > 0 && D.flickT <= 0) {
+                ctx.aimAt(nearGuard.root.position.clone().add(V(0, 1.3, 0)));
+                ctx.interact('KeyF');
+            }
+            const sc = (D.scrolls || []).find((s) => !s.collected);
+            const gx = sc ? sc.pos.x : 0;
+            const gz = sc ? sc.pos.z : -188;
+            if (sc && Math.hypot(P.pos.x - gx, P.pos.z - gz) < 2.6) {
+                ctx.interact('KeyE');
+            }
+            let wx = gx, wz = gz;
+            if ((P.pos.z > -44 && gz < -60) || (P.pos.z < -60 && gz > -44) || (P.pos.z <= -43 && P.pos.z >= -61)) {
+                const bx = P.pos.x >= 0 ? 22 : -22;
+                if (Math.abs(P.pos.x - bx) > 2.0) {
+                    wx = bx;
+                    wz = P.pos.z > -52 ? -41 : -63;
+                } else {
+                    wx = bx;
+                    wz = gz < -60 ? -64 : -40;
+                }
+            }
+            ctx.aimAt(V(wx, 1.4, wz));
+            ctx.moveToward(wx, wz, true, 0.5);
+        }
     });
 
     /* =====================================================================
@@ -1297,6 +1326,28 @@
                 return `<div class="sr-chip ${h.deadHead ? '' : h.empowered ? 'bad' : ''}">${h.name} ${h.deadHead ? '<b>SLAIN</b>' : `<span class="sr-bar"><i style="width:${pct}%;background:#${h.col.toString(16).padStart(6, '0')}"></i></span><b>${Math.round(h.hp)}</b>`}</div>`;
             }).join('') + (S.data.phase2 ? SR.chip('CLIMBERS', SR.alive(S), true) : ''), S);
         },
-        stats: (S) => [['HEADS SLAIN', S.data.headsDown + ' / 3'], ['ZOMBIE CLIMBERS SLAIN', S.kills - S.data.headsDown]]
+        stats: (S) => [['HEADS SLAIN', S.data.headsDown + ' / 3'], ['ZOMBIE CLIMBERS SLAIN', S.kills - S.data.headsDown]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const h = (D.heads || []).find((x) => !x.deadHead);
+            const climber = (D.zs || []).find((z) => z.alive);
+            if (h) {
+                const pos = V();
+                if (h.critTg && h.critTg.hitMeshes && h.critTg.hitMeshes[0]) h.critTg.hitMeshes[0].getWorldPosition(pos);
+                else if (h.headPivot) h.headPivot.getWorldPosition(pos);
+                ctx.aimAt(pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else if (climber) {
+                ctx.aimAt(climber.pos.clone().add(V(0, 1.4, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.035) % TAU;
+            ctx.moveToward(Math.cos(ang) * 15, Math.sin(ang) * 15 + 4, true, 0.5);
+        }
     });
 })(window);

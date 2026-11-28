@@ -1,5 +1,10 @@
 # HANDOFF — BLACKOUT OPS 1.0 Complete (`release/1.0-complete`)
 
+## Phase A0.2–A0.3 — Golden-Path QA Bots & Triage Ledger (`tools/qa/`, Nov 28, 2026)
+- **QA-only course bots (`def.qaBot`):** Added `window.__qaBot`-gated `qaBot(S, L, ctx)` hooks across 55 interactive/custom-mechanic courses (`TargetCoursesA–D`, `BossRush`, `ArcadeHall1–4`, `SpeedRuns1–3`, `SkybreakSling`, `FunGamesA–I`) while keeping the 8 stationary galleries on the built-in LOS aim-bot. Upgraded `tools/qa/mg_audit.py` `botCtx` (`aimAtObj`, `releaseFire`, `ads`, `moveToward`, `holdKey`, `window` keydown fallback, `nearestTarget`) and fixed `A0.4.3_fell` false positive on tower drops (`fun_360_trickshot`).
+- **3-Seed Triage & Screenshots:** Ran `mg_audit.py --seeds 3`, captured 24 real-time screenshots (`tools/qa/out/triage/`, gitignored), visually confirmed key failures, and populated `## Triage Ledger` in `tools/qa/README.md` (covering all "Verify first" & Appendix A items plus newly discovered crashes in `fun_orbital_breach` `weldingTarget.coreMat.setHex`, `fun_hoverbike_highway` `b.tgt.damage`, `color_lock` `S.t -= 2.0`, `quickdraw` `performance.now()`, `aim_lab` `setTimeout(...,0)`, `fun_final_fantasy` `setTimeout(...,340)`, and `sr_splitter` `clampCircle` boolean return).
+- **Updated Baseline & ADRs:** Refreshed `tools/qa/mg_baseline.json` (eliminating idle-bot false alarms on `beat_drop`, `one_mag`, `cab_*`, `contracts`, `fun_sky_pirate`, `fun_chess_fps`, `fun_abyssal_mech`, `fun_castle_siege`, `fun_angry_birds`, `fun_snowboarding`, `fun_360_trickshot`, `fun_mario_fps`, `fun_bumper_derby`); added `ADR-034` to `DECISIONS.md` and ticked A0.2–A0.3 in `docs/PLAN_OWRPG_AND_MINIGAMES.md`. Next phase: **Phase A1 (Prompt 3)**.
+
 ## Phase A0 — Permanent QA Test Harness (`tools/qa/`, Nov 28, 2026)
 - **Harness scripts (`tools/qa/`):**
   - `_common.py`: shared Playwright/Chromium launcher, `boot_game()` (`load` + module-ready check + bundle preloading), baseline loader/diffing, and single-frame WebGL renderer.
