@@ -538,7 +538,26 @@
             const C = S.data.car;
             return SR.panel(SR.chip('ZONE', S.data.act) + SR.chip('SPEED', Math.round(Math.abs(C.speed) * 3.6) + ' KM/H') + S.data.thieves.map((t) => t.alive ? SR.chip(t.name, `${Math.round(t.root.position.distanceTo(C.pos))}m • CREW ${t.occAlive}/4`) : SR.chip(t.name, 'DOWN')).join(''), S);
         },
-        stats: (S) => [['THIEVES DOWN', S.data.downed + ' / 3'], ['ZONE REACHED', S.data.act], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']]
+        stats: (S) => [['THIEVES DOWN', S.data.downed + ' / 3'], ['ZONE REACHED', S.data.act], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const C = S.data.car, R = S.data.R;
+            const aheadU = Math.min(0.995, C.u + 0.015);
+            const pt = R.curve.getPointAt(aheadU);
+            const dx = pt.x - C.pos.x, dz = pt.z - C.pos.z;
+            const wantH = Math.atan2(dx, dz);
+            const diff = Math.atan2(Math.sin(wantH - C.heading), Math.cos(wantH - C.heading));
+            ctx.move(1, diff > 0.06 ? -1 : diff < -0.06 ? 1 : 0, false);
+            const thief = (S.data.thieves || []).find((t) => t.alive);
+            if (!thief) { ctx.releaseFire(); return; }
+            const occ = (thief.occupants || []).find((o) => o.alive && o.fig && o.fig.root);
+            const wp = V();
+            if (occ) { occ.fig.root.getWorldPosition(wp); wp.y += 1.45; }
+            else wp.copy(thief.root.position).add(V(0, 1.0, 0));
+            ctx.aimAt(wp);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* =====================================================================
@@ -798,7 +817,18 @@
         },
         scoreText(S) { return S.data.downed + ' / 3'; },
         hud(S) { return SR.panel(S.data.planes.map((p) => SR.chip(p.name, p.down ? 'DOWN' : p.run > 0 ? 'ATTACKING' : Math.round(p.root.position.distanceTo(BO.Player.pos)) + ' m', p.run > 0 && !p.down)).join(''), S); },
-        stats: (S) => [['PILOTS', S.data.downed + ' / 3'], ['ARMOUR HITS', S.data.armorHits], ['SHOTS', S.shots]]
+        stats: (S) => [['PILOTS', S.data.downed + ' / 3'], ['ARMOUR HITS', S.data.armorHits], ['SHOTS', S.shots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const p = (D.planes || []).find((pl) => !pl.down && pl.pilotTg && pl.pilotTg.hitMeshes && pl.pilotTg.hitMeshes[0]);
+            if (!p) { ctx.releaseFire(); return; }
+            const pos = V();
+            p.pilotTg.hitMeshes[0].getWorldPosition(pos);
+            ctx.aimAt(pos);
+            ctx.ads(true);
+            ctx.fire();
+        }
     });
 
     /* =====================================================================
@@ -1056,6 +1086,16 @@
                 S
             );
         },
-        stats: (S) => [['ENEMIES', S.data.downed + ' / ' + FOES], ['ALTITUDE LEFT', Math.round(S.data.me.pos.y) + ' m'], ['HEADSHOTS', S.headshots]]
+        stats: (S) => [['ENEMIES', S.data.downed + ' / ' + FOES], ['ALTITUDE LEFT', Math.round(S.data.me.pos.y) + ' m'], ['HEADSHOTS', S.headshots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const foes = (D.foes || []).filter((f) => f.alive);
+            if (!foes.length) { ctx.releaseFire(); return; }
+            foes.sort((a, b) => a.root.position.distanceToSquared(D.me.pos) - b.root.position.distanceToSquared(D.me.pos));
+            ctx.aimAt(foes[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 })(window);

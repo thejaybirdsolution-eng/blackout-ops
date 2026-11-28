@@ -568,6 +568,17 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(120 + S.score * 0.02 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const tg = (S.targets || []).find((t) => t.alive && t.hitT !== undefined);
+            if (!tg) { ctx.ads(false); ctx.releaseFire(); return; }
+            const pos = tg.worldCenter ? tg.worldCenter() : tg.root.position.clone();
+            ctx.aimAt(pos);
+            ctx.ads(false);
+            const left = tg.hitT - (S.data.songT || 0);
+            if (left <= 0.05 * (S.data.win || 1)) ctx.fire();
+            else ctx.releaseFire();
         }
     });
 
@@ -725,6 +736,20 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(150 + hits * 25 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const w = BO.Player.activeWeapon;
+            if (!w || w.mag <= 0 || BO.Player.fireCooldown > 0) { ctx.releaseFire(); return; }
+            const tgs = (S.targets || []).filter((t) => t.alive && !t.penalty && (t.age || 0) > 0.14);
+            if (!tgs.length) { ctx.releaseFire(); return; }
+            const tg = tgs[0];
+            if (tg._qaShotAt && (S.t - tg._qaShotAt) < 0.28) { ctx.releaseFire(); return; }
+            const pos = tg.worldCenter ? tg.worldCenter() : tg.root.position.clone();
+            ctx.aimAt(pos);
+            ctx.ads(true);
+            tg._qaShotAt = S.t;
+            ctx.fire();
         }
     });
 
@@ -1044,6 +1069,22 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(120 + S.score * 0.06 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            for (const t of (S.targets || [])) {
+                if (!t.alive || t.penalty) continue;
+                const pos = t.root.position.clone().add(V(0, 1.55, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, pos.x, pos.y, pos.z)) {
+                    ctx.aimAt(pos);
+                    ctx.ads(false);
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.ads(false);
+            ctx.releaseFire();
         }
     });
 

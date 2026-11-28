@@ -722,6 +722,24 @@
                 stats: [['ABYSSAL BEASTS SLAIN', D.slain], ['ABYSSAL KRAKEN', D.krakenSlain ? 'VANQUISHED' : D.krakenSpawned ? 'SURVIVED' : 'NOT SURFACED'], ['HABITAT DOME INTEGRITY', Math.ceil(D.domeHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.sonarCd <= 0) ctx.interact('KeyQ');
+            if (D.slamCd <= 0) ctx.interact('KeyE');
+            const kr = D.kraken && D.kraken.tgt.alive ? D.kraken : null;
+            const beasts = (D.beasts || []).filter((b) => b.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            const tg = kr || beasts[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isKraken ? 3.0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.03) % TAU;
+            ctx.moveToward(D.domePos.x + Math.cos(ang) * 12, D.domePos.z + Math.sin(ang) * 12, true, 0.5);
         }
     });
 
@@ -1313,6 +1331,29 @@
                 stats: [['DINOSAURS NEUTRALIZED', D.slain], ['ALPHA T-REX', D.trexSlain ? 'FELLED' : D.trexSpawned ? 'SURVIVED' : 'NOT BREACHED'], ['JEEP #18 CONDITION', Math.ceil(D.jeepHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.flareCd <= 0) ctx.interact('KeyQ');
+            if (D.hornCd <= 0) ctx.interact('KeyE');
+            const cap = (D.capacitors || []).find((c) => c.cd <= 0);
+            const rex = D.trex && D.trex.tgt.alive ? D.trex : null;
+            const dinos = (D.dinos || []).filter((d) => d.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            if (cap && dinos.length >= 2) {
+                ctx.aimAt(cap.pos);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            const tg = rex || dinos[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isRex ? 2.2 : tg.isPtera ? 0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -1716,6 +1757,26 @@
                 stats: [['HORDE & ENGINES DESTROYED', D.killsCount], ['WARLORD GRIMJAW', D.bossSlain ? 'VANQUISHED' : D.bossSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['PORTCULLIS INTEGRITY', Math.ceil(D.gateHp) + '%']],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const boss = D.boss && D.boss.tgt.alive ? D.boss : null;
+            const units = (D.units || []).filter((u) => u.tgt.alive).sort((a, b) => b.tgt.basePos.z - a.tgt.basePos.z);
+            const tg = boss || units[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isBoss ? 1.8 : 1.2, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const bal = (D.ballistae || []).find((b) => (b.cd || 0) <= 0);
+            if (bal && units.length) {
+                if (ctx.moveToward(bal.pos.x, bal.pos.z, true, 2.5)) ctx.interact('KeyE');
+            } else {
+                ctx.move(0, 0, false);
+            }
         }
     });
 })(window);

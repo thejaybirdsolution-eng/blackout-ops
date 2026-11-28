@@ -3196,7 +3196,15 @@
                 });
             });
         },
-        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); }
+        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((tg) => !tg.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            ctx.aimAt(best.pos);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* ================================================================
@@ -3464,7 +3472,15 @@
                 });
             });
         },
-        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); }
+        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((tg) => !tg.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            ctx.aimAt(best.pos);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* ================================================================
@@ -4926,6 +4942,23 @@
                 <div class="mgx-chip ${S.data.thermal ? 'mgx-hot' : ''}">[Q] FLIR <b>${S.data.thermal ? 'ON' : 'OFF'}</b></div>
                 ${S.data.rpgLocks > 0 ? `<div class="mgx-chip mgx-bad">⚠ RPG LOCK <b>${S.data.rpgLocks}</b></div>` : ''}
             </div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const cands = (S.targets || []).filter((t) => t.alive && !t.penalty);
+            cands.sort((a, b) => (b.isRocketeer ? 1 : 0) - (a.isRocketeer ? 1 : 0));
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            for (const t of cands) {
+                const pos = t.root.position.clone().add(V(0, 1.35, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, pos.x, pos.y, pos.z)) {
+                    ctx.aimAt(pos);
+                    ctx.ads(false);
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.ads(false);
+            ctx.releaseFire();
         }
     });
 
@@ -5318,6 +5351,15 @@
                     }));
                 });
             });
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            const pos = best.ent.bonus ? best.pos : best.ent.root.position.clone().add(V(0, 1.2, 0));
+            ctx.aimAt(pos);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 })(window);
@@ -6897,6 +6939,17 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(120 + S.score * 0.02 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const tg = (S.targets || []).find((t) => t.alive && t.hitT !== undefined);
+            if (!tg) { ctx.ads(false); ctx.releaseFire(); return; }
+            const pos = tg.worldCenter ? tg.worldCenter() : tg.root.position.clone();
+            ctx.aimAt(pos);
+            ctx.ads(false);
+            const left = tg.hitT - (S.data.songT || 0);
+            if (left <= 0.05 * (S.data.win || 1)) ctx.fire();
+            else ctx.releaseFire();
         }
     });
 
@@ -7054,6 +7107,20 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(150 + hits * 25 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const w = BO.Player.activeWeapon;
+            if (!w || w.mag <= 0 || BO.Player.fireCooldown > 0) { ctx.releaseFire(); return; }
+            const tgs = (S.targets || []).filter((t) => t.alive && !t.penalty && (t.age || 0) > 0.14);
+            if (!tgs.length) { ctx.releaseFire(); return; }
+            const tg = tgs[0];
+            if (tg._qaShotAt && (S.t - tg._qaShotAt) < 0.28) { ctx.releaseFire(); return; }
+            const pos = tg.worldCenter ? tg.worldCenter() : tg.root.position.clone();
+            ctx.aimAt(pos);
+            ctx.ads(true);
+            tg._qaShotAt = S.t;
+            ctx.fire();
         }
     });
 
@@ -7373,6 +7440,22 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(120 + S.score * 0.06 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            for (const t of (S.targets || [])) {
+                if (!t.alive || t.penalty) continue;
+                const pos = t.root.position.clone().add(V(0, 1.55, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, pos.x, pos.y, pos.z)) {
+                    ctx.aimAt(pos);
+                    ctx.ads(false);
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.ads(false);
+            ctx.releaseFire();
         }
     });
 
@@ -11242,6 +11325,72 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(150 + S.score * 0.05 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P;
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            let bestLos = null, bestD2 = Infinity;
+            for (const room of (S.data.rooms || [])) {
+                for (const c of (room.crims || [])) {
+                    if (!c.alive || c.penalty) continue;
+                    const aim = c.root.position.clone().add(V(0, 1.38, 0));
+                    const d2 = (aim.x - cx) ** 2 + (aim.y - cy) ** 2 + (aim.z - cz) ** 2;
+                    if (d2 < bestD2 && BO.World.hasLineOfSight(cx, cy, cz, aim.x, aim.y, aim.z)) {
+                        bestD2 = d2; bestLos = aim;
+                    }
+                }
+            }
+            if (bestLos) {
+                ctx.move(0, 0, false);
+                ctx.aimAt(bestLos);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            ctx.releaseFire();
+            if (P.pos.z > -3.5 && Math.abs(P.pos.x) > 1.0) {
+                ctx.aimAt(V(0, 1.5, -2));
+                ctx.moveToward(0, 1, true, 0.4);
+                return;
+            }
+            if (P.pos.z > -3.5) {
+                ctx.aimAt(V(0, 1.5, -8));
+                ctx.moveToward(0, -8, true, 0.4);
+                return;
+            }
+            const adj = {
+                foyer: ['living', 'dining', 'hall'],
+                living: ['foyer', 'library'],
+                dining: ['foyer'],
+                hall: ['foyer', 'kitchen'],
+                library: ['living', 'study'],
+                kitchen: ['hall', 'bedroom'],
+                study: ['library', 'gallery'],
+                gallery: ['study'],
+                bedroom: ['kitchen']
+            };
+            const curRoom = (S.data.rooms || []).slice().sort((a, b) =>
+                ((a.c[0] - P.pos.x) ** 2 + (a.c[1] - P.pos.z) ** 2) - ((b.c[0] - P.pos.x) ** 2 + (b.c[1] - P.pos.z) ** 2)
+            )[0];
+            if (!curRoom) return;
+            const targetRooms = (S.data.rooms || []).filter((r) => (r.crims || []).some((c) => c.alive));
+            if (!targetRooms.length) { ctx.move(0, 0, false); return; }
+            const q = [[curRoom.id]], seen = new Set([curRoom.id]);
+            let path = null;
+            const targetSet = new Set(targetRooms.map((r) => r.id));
+            while (q.length) {
+                const p = q.shift();
+                const last = p[p.length - 1];
+                if (targetSet.has(last)) { path = p; break; }
+                for (const nb of (adj[last] || [])) {
+                    if (!seen.has(nb)) { seen.add(nb); q.push([...p, nb]); }
+                }
+            }
+            const nextId = path && path.length > 1 ? path[1] : curRoom.id;
+            const nextRoom = (S.data.rooms || []).find((r) => r.id === nextId) || curRoom;
+            ctx.aimAt(V(nextRoom.c[0], 1.5, nextRoom.c[1]));
+            ctx.moveToward(nextRoom.c[0], nextRoom.c[1], true, 0.4);
         }
     });
 
@@ -13425,6 +13574,40 @@
             S.data.zombies = [];
             for (const pr of S.data.projectiles || []) S.scene.remove(pr.mesh);
             S.data.projectiles = [];
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.phase === 'rest') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                if (D.heals > 0 && (P.hp < P.maxHp * 0.65 || P.armor < 40)) ctx.interact('KeyH');
+                if (D.blessingCharges > 0) ctx.interact('Digit1');
+                ctx.interact('KeyN');
+                return;
+            }
+            const bz = D.boss;
+            if (!bz || !bz.alive || D.phase !== 'fight') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                return;
+            }
+            const minions = (D.zombies || []).filter((z) => z.mgMinion && z.alive);
+            const tg = minions[0] || bz;
+            if (!ctx.aimAtObj(tg)) {
+                ctx.aimAt(V(tg.pos.x, tg.pos.y + 1.4, tg.pos.z));
+            }
+            const dx = P.pos.x - bz.pos.x, dz = P.pos.z - bz.pos.z;
+            const d = Math.hypot(dx, dz) || 1;
+            const r = Math.hypot(P.pos.x, P.pos.z);
+            const tx = -dz / d, tz = dx / d;
+            const away = d < Math.max(10, (bz.radius || 2) + 7) ? 1 : (d > 16 ? -0.6 : 0);
+            const inRad = r > ARENA_R - 4 ? -1.4 : 0;
+            const wx = tx + (dx / d) * away + (P.pos.x / (r || 1)) * inRad;
+            const wz = tz + (dz / d) * away + (P.pos.z / (r || 1)) * inRad;
+            ctx.moveToward(P.pos.x + wx * 4, P.pos.z + wz * 4, true, 0.05);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 
@@ -14156,6 +14339,19 @@
                 noGraph: D.times.length < 2,
                 xp: Math.round(100 + D.wins * 60 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase !== 'draw' || !D.opp || !D.opp.fig) {
+                ctx.ads(false);
+                ctx.releaseFire();
+                return;
+            }
+            const headPos = D.opp.fig.root.position.clone().add(V(0, 1.55, 0));
+            ctx.aimAt(headPos);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 
@@ -14621,6 +14817,31 @@
             dispose(S) {
                 if (BO.MinigameAudio) BO.MinigameAudio.stop();
                 if (BO.Assets && BO.Assets.stopMusicClips) BO.Assets.stopMusicClips(0.25);
+            },
+            qaBot(S, L, ctx) {
+                if (!window.__qaBot) return;
+                const game = S.data.game, cab = S.data.cab;
+                if (!game || !cab || !cab.screen) { ctx.releaseFire(); return; }
+                let pick = null, bestScore = -1e9;
+                for (const o of game.objs) {
+                    if (o.dead) continue;
+                    const T = allTypes[o.kind];
+                    if (!T || T.penalty) continue;
+                    const s = (T.size || 24) * (0.35 + o.z * 1.1);
+                    const hb = T.hit ? T.hit(o, s) : { w: s, h: s * 0.8, cy: -s * 0.4 };
+                    const cx = o.x + (hb.cx || 0) * ((o.vx || 0) > 0 ? -1 : 1);
+                    const cy = o.y + hb.cy;
+                    if (cx < 6 || cx > SW - 6 || cy < 16 || cy > SH - 14) continue;
+                    const pri = (T.isCrate ? 500 : 0) + (o.z * 100);
+                    if (pri > bestScore) { bestScore = pri; pick = { cx, cy }; }
+                }
+                if (!pick) { ctx.releaseFire(); return; }
+                const lx = (pick.cx / SW - 0.5) * cab.W;
+                const ly = (0.5 - pick.cy / SH) * cab.H;
+                const wp = cab.screen.localToWorld(V(lx, ly, 0));
+                ctx.aimAt(wp);
+                ctx.ads(false);
+                ctx.fire();
             }
         });
     }
@@ -15521,6 +15742,37 @@
                 noGraph: true,
                 xp: Math.round(120 + score * 0.03 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, me = D.balls && D.balls[0];
+            if (!me || !me.alive || me.falling) { ctx.move(0, 0, false); return; }
+            const rc = Math.hypot(me.pos.x, me.pos.z);
+            const others = D.balls.filter((o) => o !== me && o.alive && !o.falling);
+            let gx = 0, gz = 0;
+            if (rc > D.platR - 6.0) {
+                gx = 0; gz = 0;
+            } else if (D.orb && Math.hypot(D.orb.x, D.orb.z) < D.platR - 3.5) {
+                gx = D.orb.x; gz = D.orb.z;
+            } else if (others.length) {
+                others.sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                gx = others[0].pos.x; gz = others[0].pos.z;
+            }
+            const dx = gx - me.pos.x, dz = gz - me.pos.z;
+            ctx.P.yaw = Math.atan2(-dx, -dz);
+            ctx.camera.rotation.set(-0.32, ctx.P.yaw, 0, 'YXZ');
+            ctx.moveToward(gx, gz, false, 0.8);
+            if (MG.state === 'running' && others.length) {
+                others.sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                const near = others[0];
+                const d = near.pos.distanceTo(me.pos);
+                if (rc <= D.platR - 4.5) {
+                    const ndx = near.pos.x - me.pos.x, ndz = near.pos.z - me.pos.z;
+                    ctx.P.yaw = Math.atan2(-ndx, -ndz);
+                    if (d < 3.6 && me.punchCd <= 0) brawlPunch(S, me);
+                    else if (d > 4.2 && d < 8.5 && me.dashCd <= 0 && rc < D.platR - 6.0) brawlDash(S, me);
+                }
+            }
         }
     });
 
@@ -15919,6 +16171,25 @@
                 onShow: (el) => drawHeat(el.querySelector('#mgx-heat'), shots),
                 xp: Math.round(120 + S.score * 0.04 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, ph = aimPhase(S);
+            if (ph === 'track' && D.tracker && D.tracker.center) {
+                ctx.aimAt(D.tracker.center);
+                ctx.ads(false);
+                ctx.releaseFire();
+                return;
+            }
+            const a = D.active;
+            if (a && a.alive) {
+                const pos = a.worldCenter ? a.worldCenter() : a.root.position.clone();
+                ctx.aimAt(pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -16472,6 +16743,40 @@
                 noGraph: true,
                 xp: Math.round(120 + D.completed * 120 + stars * 100)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase === 'brief') {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                ctx.interact('Space');
+                return;
+            }
+            if (D.phase !== 'live' || !D.targetsLeft || !D.targetsLeft.length) {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+                return;
+            }
+            const tg = D.targetsLeft.find((t) => t.alive) || D.targetsLeft[0];
+            if (!tg || !tg.alive) { ctx.releaseFire(); return; }
+            const aimPos = tg.root.position.clone().add(V(0, 1.52, 0));
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            const clear = BO.World.hasLineOfSight(cx, cy, cz, aimPos.x, aimPos.y, aimPos.z);
+            const dx = aimPos.x - cx;
+            if (!clear && Math.abs(dx) > 0.6) {
+                ctx.releaseFire();
+                ctx.move(0, dx > 0 ? 1 : -1, false);
+                return;
+            }
+            ctx.move(0, 0, false);
+            if (clear) {
+                ctx.aimAt(aimPos);
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 })(window);
@@ -16718,6 +17023,16 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.lives > 0 ? 'STILL JUGGLING' : 'SMASHED', stats: [['BUMPS', D.bumps], ['BEST CHAIN', D.bestChain], ['BOTTLES', D.launched], ['LIVES LEFT', Math.max(0, D.lives)], ['BEST STREAK', S.maxCombo], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const live = (S.data.bottles || []).filter((b) => b.alive && b.vel !== undefined);
+            if (!live.length) { ctx.releaseFire(); return; }
+            live.sort((a, b) => (a.root.position.y + a.vel.y * 0.16) - (b.root.position.y + b.vel.y * 0.16));
+            const b = live[0];
+            ctx.aimAt(b.root.position.clone().add(V(0, 0.22, 0)));
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -17053,6 +17368,20 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: stars >= 3 ? 'PRISM REACTOR GRANDMASTER' : 'REACTOR CYCLE COMPLETE', stats: [['VALID HITS', D.right], ['CHAIN ZAPS', D.chainZaps], ['FAULTS', D.wrong], ['BEST STREAK', S.maxCombo], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']], xp: Math.round(135 + S.score * 0.04 + stars * 130) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const cands = (D.slots || []).filter((t) => t && t.alive && t.specialKind !== 'skull' && (D.feverT > 0 || t.ci === D.live || (t.specialKind === 'prism' && S.t > 10 && S.t < 45)));
+            if (!cands.length) { ctx.releaseFire(); return; }
+            cands.sort((a, b) => {
+                const pa = a.specialKind === 'chain' ? 2 : a.specialKind === 'prism' ? 0 : 1;
+                const pb = b.specialKind === 'chain' ? 2 : b.specialKind === 'prism' ? 0 : 1;
+                return pb - pa;
+            });
+            ctx.aimAt(cands[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -17162,6 +17491,15 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: stars >= 3 ? 'HUMAN CALCULATOR' : 'TIME!', stats: [['SETS CLEARED', D.sets], ['LARGEST SET', D.size - (D.next > D.size ? 0 : 1)], ['WRONG POPS', D.wrong], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const tg = (D.set || []).find((t) => t.alive && t.num === D.next);
+            if (!tg || BO.Player.fireCooldown > 0) { ctx.releaseFire(); return; }
+            ctx.aimAt(tg.root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -17275,6 +17613,18 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.best >= 10 ? 'PERFECT RECALL' : 'GAME OVER', stats: [['LONGEST SEQUENCE', D.best], ['ROUNDS', D.rounds], ['LIVES LEFT', Math.max(0, D.lives)], ['TIME', BO.Math.formatTime(S.t)]], noGraph: true, xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase !== 'input' || !D.seq || D.input >= D.seq.length) { ctx.releaseFire(); return; }
+            if (BO.Player.fireCooldown > 0 || (D._qaLastT && (S.t - D._qaLastT) < 0.14)) { ctx.releaseFire(); return; }
+            const p = D.panels && D.panels[D.seq[D.input]];
+            if (!p) { ctx.releaseFire(); return; }
+            ctx.aimAt(p.root.position);
+            ctx.ads(false);
+            D._qaLastT = S.t;
+            ctx.fire();
         }
     }));
 
@@ -17454,6 +17804,26 @@
         dispose(S) {
             if (BO.MinigameAudio) BO.MinigameAudio.stop();
             for (const c of S.data.carts || []) S.scene.remove(c.mesh);
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            for (let i = 0; i < (D.switches || []).length; i++) {
+                const sw = D.switches[i];
+                if (!sw || sw.cd > 0 || (sw._qaFlipT && (S.t - sw._qaFlipT) < 0.25)) continue;
+                const active = (D.carts || []).filter((c) => !c.exit && c.lane === i).sort((a, b) => b.z - a.z);
+                if (!active.length) continue;
+                const lead = active[0];
+                const wantBank = !(lead.kind === 'tnt' || lead.kind === 'double_tnt');
+                if (sw.toBank !== wantBank) {
+                    ctx.aimAt(sw.root.position);
+                    ctx.ads(false);
+                    sw._qaFlipT = S.t;
+                    ctx.fire();
+                    return;
+                }
+            }
+            ctx.releaseFire();
         }
     }));
 })(window);
@@ -17582,6 +17952,15 @@
             S.score += bonus;
             const stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.cityHp <= 0 ? 'THE CITY FELL' : D.cityHp >= 80 ? 'GUARDIAN OF THE VALLEY' : 'CITY SAVED', stats: [['CITY LEFT', D.cityHp + '%'], ['CITY BONUS', bonus], ['SPLITS', D.splits], ['SMASHED', D.smashed], ['LANDED', D.landed], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const mets = (S.targets || []).filter((t) => t.alive && t.size);
+            if (!mets.length) { ctx.releaseFire(); return; }
+            mets.sort((a, b) => a.root.position.y - b.root.position.y);
+            ctx.aimAt(mets[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -18017,6 +18396,16 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.leviathans >= 2 || D.gold >= 3 ? 'MASTER LAGOON ANGLER' : 'GONE FISHING', stats: [['TOTAL CAUGHT', D.caught], ['GOLDEN KOI', D.gold], ['TROPHY LEVIATHANS', D.leviathans], ['JUNK / PUFFERS', D.boots], ['WATER SPLASHES', D.splashes], ['BEST STREAK', S.maxCombo]], xp: Math.round(135 + S.score * 0.04 + stars * 130) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const good = (S.targets || []).filter((t) => t.alive && t.kind && t.kind !== 'boot' && t.kind !== 'puffer' && t.root.position.y > 0.35);
+            if (!good.length) { ctx.releaseFire(); return; }
+            const rank = { leviathan: 4, gold: 3, bass: 2, trout: 1 };
+            good.sort((a, b) => (rank[b.kind] || 0) - (rank[a.kind] || 0));
+            ctx.aimAt(good[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
         }
     }));
 
@@ -18129,6 +18518,48 @@
             S.score = D.mine * 10 + D.stuns * 150;
             const stars = this.stars.filter((th) => pct >= th).length;
             return { score: S.score, stars, saveExtra: { pct }, title: D.mine > D.rival ? 'WALL CLAIMED' : 'OUT-PAINTED', stats: [['YOUR COVERAGE', pct + '%'], ['RIVAL COVERAGE', Math.round(D.rival / N * 100) + '%'], ['DRONE STUNS', D.stuns], ['SHOTS', S.shots]], noGraph: true, xp: Math.round(120 + pct * 6 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const activeDrone = (D.drones || []).find((d) => d.alive && d.stun <= 0);
+            if (activeDrone && BO.Player.fireCooldown <= 0) {
+                ctx.aimAt(activeDrone.root.position);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            let bestCell = null, bestPri = 0;
+            for (let y = 1; y < PW.rows; y += 3) {
+                for (let x = 1; x < PW.cols; x += 3) {
+                    let pri = 0;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            const xx = x + dx, yy = y + dy;
+                            if (xx >= 0 && xx < PW.cols && yy >= 0 && yy < PW.rows) {
+                                const o = D.owner[yy * PW.cols + xx];
+                                if (o === 2) pri += 3;
+                                else if (o === 0) pri += 2;
+                            }
+                        }
+                    }
+                    if (pri > bestPri) { bestPri = pri; bestCell = [x, y]; }
+                }
+            }
+            if (!bestCell) {
+                for (let k = 0; k < D.owner.length; k++) {
+                    if (D.owner[k] !== 1) { bestCell = [k % PW.cols, Math.floor(k / PW.cols)]; break; }
+                }
+            }
+            if (bestCell) {
+                const wx = ((bestCell[0] + 0.5) / PW.cols) * PW.w - PW.w / 2;
+                const wy = PW.cy + PW.h / 2 - ((bestCell[1] + 0.5) / PW.rows) * PW.h;
+                ctx.aimAt(V(wx, wy, PW.z));
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     }));
 
@@ -18268,6 +18699,24 @@
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
             return { score: S.score, stars, title: D.cracked >= 6 ? 'MASTER SAFECRACKER' : D.cracked ? 'IN AND OUT' : 'ALARM BELLS', stats: [['SAFES CRACKED', D.cracked], ['SAFES JAMMED', D.jams], ['PERFECT CLICKS', D.perfect], ['BEST STREAK', S.maxCombo]], xp: Math.round(120 + S.score * 0.04 + stars * 120) };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.opening > 0 || !D.dial || (D._qaShotT && (S.t - D._qaShotT) < 0.25) || BO.Player.fireCooldown > 0) {
+                ctx.releaseFire();
+                return;
+            }
+            const off = Math.abs(wrapA(D.ang));
+            const wp = D.dial.getWorldPosition(V(0, 0, 0));
+            ctx.aimAt(wp);
+            ctx.ads(false);
+            if (off <= D.tol * 0.5) {
+                D._qaShotT = S.t;
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     }));
 })(window);
@@ -18832,7 +19281,35 @@
             let next = -1; for (let i = 0; i < GAUNTLET.length; i++) if (SR.alive(S, i) > 0) { next = i; break; }
             return SR.panel(SR.chip('ENEMIES LEFT', SR.alive(S)) + (next >= 0 ? SR.chip('ZONE', (next + 1) + ' / 6') : ''), S);
         },
-        stats: (S) => [['ENEMIES', (S.data.total - SR.alive(S)) + ' / ' + S.data.total], ['HEADSHOTS', S.headshots], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']]
+        stats: (S) => [['ENEMIES', (S.data.total - SR.alive(S)) + ' / ' + S.data.total], ['HEADSHOTS', S.headshots], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            const liveZ = (D.zs || []).filter((z) => z.alive).sort((a, b) => b.pos.z - a.pos.z);
+            if (best) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (liveZ.length) {
+                const z = liveZ[0];
+                const stuck = D._qaPrevPos && D._qaPrevPos.distanceTo(P.pos) < 0.04;
+                D._qaPrevPos = P.pos.clone();
+                if (best && best.distSq < 12 * 12) {
+                    ctx.move(0, 0, false);
+                } else {
+                    const wpX = stuck ? (((ctx.step >> 4) % 2) ? 6.5 : -6.5) : 0;
+                    const wpZ = Math.max(z.pos.z + 3, P.pos.z - 12);
+                    if (!best) ctx.aimAt(V(wpX, 1.5, wpZ));
+                    ctx.moveToward(Math.abs(P.pos.z - z.pos.z) > 16 && !stuck ? 0 : z.pos.x, wpZ, true, 0.8);
+                }
+            } else {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -19112,7 +19589,35 @@
             const postHtml = posts.map((p) => `<div class="sr-chip ${p.state === 'attack' && p.hp < 40 ? 'bad' : ''}">${p.name} ${p.state === 'saved' ? '<b>SAVED</b>' : p.state === 'idle' ? '<b>WAITING</b>' : `<span class="sr-bar"><i style="width:${p.hp}%;background:${p.hp > 50 ? '#22c55e' : p.hp > 25 ? '#f59e0b' : '#ef4444'}"></i></span><b>${SR.alive(S, p.name)} LEFT</b>`}</div>`).join('');
             return SR.panel(compassChip + postHtml + (S.data._stimT > 0 ? SR.chip('STIM', S.data._stimT.toFixed(1) + 's') : ''), S);
         },
-        stats: (S) => [['OUTPOSTS SAVED', S.data.posts.filter((p) => p.state === 'saved').length + ' / 3'], ['KILLS', S.kills], ['WEAKEST OUTPOST', Math.round(Math.min(...S.data.posts.map((p) => p.hp))) + '%']]
+        stats: (S) => [['OUTPOSTS SAVED', S.data.posts.filter((p) => p.state === 'saved').length + ' / 3'], ['KILLS', S.kills], ['WEAKEST OUTPOST', Math.round(Math.min(...S.data.posts.map((p) => p.hp))) + '%']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const activePost = D.posts.find((p) => p.state === 'attack');
+            const idlePost = D.posts.filter((p) => p.state === 'idle').sort((a, b) => Math.hypot(a.x - P.pos.x, a.z - P.pos.z) - Math.hypot(b.x - P.pos.x, b.z - P.pos.z))[0];
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (best && best.distSq < 58 * 58) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (activePost) {
+                const postZ = (D.zs || []).filter((z) => z.alive && z.srPost === activePost).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos))[0];
+                if (postZ && (!best || best.distSq > 18 * 18)) {
+                    if (!best) ctx.aimAt(postZ.pos.clone().add(V(0, 1.5, 0)));
+                    ctx.moveToward(postZ.pos.x, postZ.pos.z, true, 10.0);
+                } else {
+                    ctx.move(0, 0, false);
+                }
+            } else if (idlePost) {
+                if (!best) ctx.aimAt(V(idlePost.x, 1.6, idlePost.z));
+                ctx.moveToward(idlePost.x, idlePost.z, true, 4.0);
+            } else {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -19364,7 +19869,27 @@
                 S
             );
         },
-        stats: (S) => [['KILLED', S.data.killed + ' / ' + (1 + SPLITS * 2)], ['SPLITS', S.data.splits + ' / ' + SPLITS], ['HEADSHOTS', S.headshots]]
+        stats: (S) => [['KILLED', S.data.killed + ' / ' + (1 + SPLITS * 2)], ['SPLITS', S.data.splits + ' / ' + SPLITS], ['HEADSHOTS', S.headshots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            const liveZ = (S.data.zs || []).filter((z) => z.alive).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos));
+            if (best) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+                ctx.move(0, 0, false);
+            } else if (liveZ.length) {
+                ctx.releaseFire();
+                const z = liveZ[0];
+                ctx.aimAt(z.pos.clone().add(V(0, 1.5, 0)));
+                ctx.moveToward(z.pos.x, z.pos.z, true, 4.0);
+            } else {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -19615,7 +20140,41 @@
                 S
             );
         },
-        stats: (S) => [['HEADSHOT KILLS', S.data.killed + ' / 50'], ['COLLATERALS', S.data.collaterals], ['BODY SHOTS', S.data.body], ['ROUNDS FIRED', S.shots + ' / 50']]
+        stats: (S) => [['HEADSHOT KILLS', S.data.killed + ' / 50'], ['COLLATERALS', S.data.collaterals], ['BODY SHOTS', S.data.body], ['ROUNDS FIRED', S.shots + ' / 50']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const pk = (D.pickups || [])[0];
+            if (pk) ctx.moveToward(pk.x, pk.z, true, 1.0);
+            const w = P.activeWeapon;
+            if (!w || (w.mag <= 0 && w.reserve <= 0) || P.fireCooldown > 0) { ctx.releaseFire(); return; }
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            const live = (D.zs || []).filter((z) => z.alive && !z.dead).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos));
+            for (const z of live) {
+                const hp = V(0, 0, 0);
+                if (z.parts && z.parts.head && z.parts.head.getWorldPosition) z.parts.head.getWorldPosition(hp);
+                else hp.copy(z.pos).add(V(0, (z.height || 1.75) * 0.88, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, hp.x, hp.y, hp.z)) {
+                    if (!pk) ctx.move(0, 0, false);
+                    ctx.aimAt(hp);
+                    ctx.ads(true);
+                    if (!z._qaShotAt || (S.t - z._qaShotAt) > 0.25) {
+                        z._qaShotAt = S.t;
+                        ctx.fire();
+                    } else {
+                        ctx.releaseFire();
+                    }
+                    return;
+                }
+            }
+            ctx.releaseFire();
+            if (!pk && live.length) {
+                ctx.aimAt(live[0].pos.clone().add(V(0, 1.5, 0)));
+                ctx.moveToward(live[0].pos.x, live[0].pos.z, true, 6.0);
+            } else if (!pk) {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 })(window);
 ;
@@ -20161,7 +20720,26 @@
             const C = S.data.car;
             return SR.panel(SR.chip('ZONE', S.data.act) + SR.chip('SPEED', Math.round(Math.abs(C.speed) * 3.6) + ' KM/H') + S.data.thieves.map((t) => t.alive ? SR.chip(t.name, `${Math.round(t.root.position.distanceTo(C.pos))}m • CREW ${t.occAlive}/4`) : SR.chip(t.name, 'DOWN')).join(''), S);
         },
-        stats: (S) => [['THIEVES DOWN', S.data.downed + ' / 3'], ['ZONE REACHED', S.data.act], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']]
+        stats: (S) => [['THIEVES DOWN', S.data.downed + ' / 3'], ['ZONE REACHED', S.data.act], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const C = S.data.car, R = S.data.R;
+            const aheadU = Math.min(0.995, C.u + 0.015);
+            const pt = R.curve.getPointAt(aheadU);
+            const dx = pt.x - C.pos.x, dz = pt.z - C.pos.z;
+            const wantH = Math.atan2(dx, dz);
+            const diff = Math.atan2(Math.sin(wantH - C.heading), Math.cos(wantH - C.heading));
+            ctx.move(1, diff > 0.06 ? -1 : diff < -0.06 ? 1 : 0, false);
+            const thief = (S.data.thieves || []).find((t) => t.alive);
+            if (!thief) { ctx.releaseFire(); return; }
+            const occ = (thief.occupants || []).find((o) => o.alive && o.fig && o.fig.root);
+            const wp = V();
+            if (occ) { occ.fig.root.getWorldPosition(wp); wp.y += 1.45; }
+            else wp.copy(thief.root.position).add(V(0, 1.0, 0));
+            ctx.aimAt(wp);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* =====================================================================
@@ -20421,7 +20999,18 @@
         },
         scoreText(S) { return S.data.downed + ' / 3'; },
         hud(S) { return SR.panel(S.data.planes.map((p) => SR.chip(p.name, p.down ? 'DOWN' : p.run > 0 ? 'ATTACKING' : Math.round(p.root.position.distanceTo(BO.Player.pos)) + ' m', p.run > 0 && !p.down)).join(''), S); },
-        stats: (S) => [['PILOTS', S.data.downed + ' / 3'], ['ARMOUR HITS', S.data.armorHits], ['SHOTS', S.shots]]
+        stats: (S) => [['PILOTS', S.data.downed + ' / 3'], ['ARMOUR HITS', S.data.armorHits], ['SHOTS', S.shots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const p = (D.planes || []).find((pl) => !pl.down && pl.pilotTg && pl.pilotTg.hitMeshes && pl.pilotTg.hitMeshes[0]);
+            if (!p) { ctx.releaseFire(); return; }
+            const pos = V();
+            p.pilotTg.hitMeshes[0].getWorldPosition(pos);
+            ctx.aimAt(pos);
+            ctx.ads(true);
+            ctx.fire();
+        }
     });
 
     /* =====================================================================
@@ -20679,7 +21268,17 @@
                 S
             );
         },
-        stats: (S) => [['ENEMIES', S.data.downed + ' / ' + FOES], ['ALTITUDE LEFT', Math.round(S.data.me.pos.y) + ' m'], ['HEADSHOTS', S.headshots]]
+        stats: (S) => [['ENEMIES', S.data.downed + ' / ' + FOES], ['ALTITUDE LEFT', Math.round(S.data.me.pos.y) + ' m'], ['HEADSHOTS', S.headshots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const foes = (D.foes || []).filter((f) => f.alive);
+            if (!foes.length) { ctx.releaseFire(); return; }
+            foes.sort((a, b) => a.root.position.distanceToSquared(D.me.pos) - b.root.position.distanceToSquared(D.me.pos));
+            ctx.aimAt(foes[0].root.position);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 })(window);
 ;
@@ -21220,7 +21819,36 @@
             const left = (S.data.guards || []).filter((g) => g.alive).length;
             return SR.panel(SR.chip('GUARDS', left) + SR.chip('SCROLLS', S.data.scrollsGot + ' / 3') + SR.chip('SHOGUN', S.data.shogunDown ? 'SLAIN' : 'ALIVE') + SR.chip('SHURIKEN [F]', S.data.shurikenLeft) + SR.chip('SMOKE [Q]', S.data.smokeLeft), S);
         },
-        stats: (S) => [['GUARDS SLAIN', S.data.stealthKills + ' / ' + (S.data.guards || []).length], ['SCROLLS STOLEN', S.data.scrollsGot + ' / 3'], ['SHOGUN', S.data.shogunDown ? 'ASSASSINATED' : 'ALIVE'], ['TIMES SPOTTED', S.data.spotted]]
+        stats: (S) => [['GUARDS SLAIN', S.data.stealthKills + ' / ' + (S.data.guards || []).length], ['SCROLLS STOLEN', S.data.scrollsGot + ' / 3'], ['SHOGUN', S.data.shogunDown ? 'ASSASSINATED' : 'ALIVE'], ['TIMES SPOTTED', S.data.spotted]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            ctx.releaseFire();
+            const nearGuard = (D.guards || []).find((g) => g.alive && g.root.position.distanceTo(P.pos) < 10);
+            if (nearGuard && D.shurikenLeft > 0 && D.flickT <= 0) {
+                ctx.aimAt(nearGuard.root.position.clone().add(V(0, 1.3, 0)));
+                ctx.interact('KeyF');
+            }
+            const sc = (D.scrolls || []).find((s) => !s.collected);
+            const gx = sc ? sc.pos.x : 0;
+            const gz = sc ? sc.pos.z : -188;
+            if (sc && Math.hypot(P.pos.x - gx, P.pos.z - gz) < 2.6) {
+                ctx.interact('KeyE');
+            }
+            let wx = gx, wz = gz;
+            if ((P.pos.z > -44 && gz < -60) || (P.pos.z < -60 && gz > -44) || (P.pos.z <= -43 && P.pos.z >= -61)) {
+                const bx = P.pos.x >= 0 ? 22 : -22;
+                if (Math.abs(P.pos.x - bx) > 2.0) {
+                    wx = bx;
+                    wz = P.pos.z > -52 ? -41 : -63;
+                } else {
+                    wx = bx;
+                    wz = gz < -60 ? -64 : -40;
+                }
+            }
+            ctx.aimAt(V(wx, 1.4, wz));
+            ctx.moveToward(wx, wz, true, 0.5);
+        }
     });
 
     /* =====================================================================
@@ -21984,7 +22612,29 @@
                 return `<div class="sr-chip ${h.deadHead ? '' : h.empowered ? 'bad' : ''}">${h.name} ${h.deadHead ? '<b>SLAIN</b>' : `<span class="sr-bar"><i style="width:${pct}%;background:#${h.col.toString(16).padStart(6, '0')}"></i></span><b>${Math.round(h.hp)}</b>`}</div>`;
             }).join('') + (S.data.phase2 ? SR.chip('CLIMBERS', SR.alive(S), true) : ''), S);
         },
-        stats: (S) => [['HEADS SLAIN', S.data.headsDown + ' / 3'], ['ZOMBIE CLIMBERS SLAIN', S.kills - S.data.headsDown]]
+        stats: (S) => [['HEADS SLAIN', S.data.headsDown + ' / 3'], ['ZOMBIE CLIMBERS SLAIN', S.kills - S.data.headsDown]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const h = (D.heads || []).find((x) => !x.deadHead);
+            const climber = (D.zs || []).find((z) => z.alive);
+            if (h) {
+                const pos = V();
+                if (h.critTg && h.critTg.hitMeshes && h.critTg.hitMeshes[0]) h.critTg.hitMeshes[0].getWorldPosition(pos);
+                else if (h.headPivot) h.headPivot.getWorldPosition(pos);
+                ctx.aimAt(pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else if (climber) {
+                ctx.aimAt(climber.pos.clone().add(V(0, 1.4, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.035) % TAU;
+            ctx.moveToward(Math.cos(ang) * 15, Math.sin(ang) * 15 + 4, true, 0.5);
+        }
     });
 })(window);
 ;
@@ -22574,6 +23224,28 @@
         hud(S) {
             const D = S.data, b = BIRDS[D.selected];
             return `<div class="course-console" style="border-bottom-color:#ef4444"><strong>🐦 ${b.name} (${b.role})</strong><span>DRAW <b>${Math.round(D.charge * 100)}%</b></span><span>WIND <b>${(D.wind < 0 ? '← ' : '→ ') + Math.abs(D.wind).toFixed(1)}</b></span><span>PIGS LEFT <b>${D.pigs.length - D.knocked} / ${D.pigs.length}</b></span><span>🥚 EGGS <b>${D.eggsTaken || 0}/3</b></span><span>[1-4] SWITCH BIRD</span></div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const pig = (D.pigs || []).find((p) => !p.dead);
+            if (!pig) { P.triggerHeld = false; return; }
+            if (D.activeShot && D.activeShot.model.visible) {
+                if (!D.activeShot.usedAbility) {
+                    const dist = D.activeShot.model.position.distanceTo(pig.g.position);
+                    if (dist < 10) P.triggerHeld = !D.drawing;
+                }
+                return;
+            }
+            const target = pig.g.position.clone();
+            const d = target.distanceTo(D.origin || P.pos);
+            target.y += Math.min(9.5, d * 0.16);
+            ctx.aimAt(target);
+            if (!D.drawing || D.charge < 0.92) {
+                P.triggerHeld = true;
+            } else {
+                P.triggerHeld = false;
+            }
         }
     });
 })(window.BO);
@@ -26859,6 +27531,39 @@
                     ${sk('3', '+50% SPD', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'FRENZY')}
                     <div class="fun-sk ${D.ult >= 100 ? 'ready' : ''}"><b>[4/Q] EPIC BOSS</b><small>${D.ult >= 100 ? 'SUMMON!' : Math.floor(D.ult) + '%'}</small></div>
                 </div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.cd5 <= 0) ctx.interact('Digit1');
+            if (D.cdUnc <= 0) ctx.interact('Digit2');
+            if (D.cdSpd <= 0) ctx.interact('Digit3');
+            if (D.ult >= 100) ctx.interact('KeyQ');
+            let targetPos = null;
+            if (!D.siege.gateOpen) {
+                const d0 = D.siege.doors && D.siege.doors.find((d) => d.hp > 0);
+                targetPos = d0 ? V(d0.side * 2.35, 1.3, -9.15) : V(0, 1.3, -9.15);
+            } else {
+                const hum = (D.humans || []).find((h) => h.alive);
+                const tur = (D.siege.turrets || []).find((t) => t.alive);
+                const nest = (D.nests || []).find((n) => !n.captured);
+                if (hum) targetPos = hum.root.position.clone().add(V(0, 1.2, 0));
+                else if (tur) targetPos = tur.root.position ? tur.root.position.clone().add(V(0, 1.0, 0)) : V(0, 1.2, -26);
+                else if (D.siege.awake && D.siege.hp > 0) targetPos = D.siege.root.position.clone().add(V(0, 1.8, 0));
+                else if (nest) targetPos = nest.root.position.clone().add(V(0, 1.0, 0));
+            }
+            if (targetPos) {
+                ctx.aimAt(targetPos);
+                const d = Math.hypot(targetPos.x - P.pos.x, targetPos.z - P.pos.z);
+                ctx.moveToward(targetPos.x, targetPos.z, true, 2.2);
+                if (d < 5.0 && D.cdMelee <= 0) ctx.interact('KeyV');
+                if (D.siege.slamCd <= 0 && d < 7) ctx.interact('KeyF');
+                if (D.siege.pounceCd <= 0 && d > 7 && d < 18) ctx.interact('KeyC');
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+            }
         }
     });
 
@@ -27224,6 +27929,33 @@
             const action = next ? ({ trap: 'JUMP', beam: 'DUCK', ice: 'BREAK ICE' }[next.kind] + ' · ' + Math.ceil(sb.z - next.z) + ' m') : '';
             const modeLbl = sb.grabTime > 0 ? 'GRAB ' + sb.grabTime.toFixed(1) + 's' : 'GATES ' + sb.cleanGates + '/' + sb.gateIndex + ' • GRABS ' + sb.grabs;
             return `<div class="fun-panel"><div class="mgx-chip">SPEED <b>${Math.round(sb.speed * 3.6)} KM/H</b></div><div class="mgx-chip">SLOPE <b>${pct}%</b></div><div class="mgx-chip ${sb.hp < 45 ? 'mgx-bad' : ''}">HP <b>${sb.hp}</b></div><div class="mgx-chip">${modeLbl}</div>${action ? '<div class="mgx-chip">' + action + '</div>' : ''}</div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.rally) { ctx.move(1, 0, false); return; }
+            const sb = D.sb;
+            const obs = (D.obstacles || []).find((o) => !o.hit && o.z < sb.z && sb.z - o.z < 18 && Math.abs(sb.x - o.x) < (o.w || 2) * 0.65 + 0.8);
+            if (obs) {
+                if (obs.kind === 'trap' && sb.y <= 0.05) ctx.interact('Space');
+                else if (obs.kind === 'beam' && sb.slideT <= 0) ctx.interact('KeyC');
+                else if (obs.kind === 'ice' && obs.tg && obs.tg.alive) {
+                    ctx.aimAt(obs.tg.root.position.clone().add(V(0, 1.0, 0)));
+                    ctx.fire();
+                }
+            } else {
+                const rd = (D.riders || []).find((r) => r.alive);
+                if (rd) {
+                    ctx.aimAt(rd.root.position.clone().add(V(0, 1.2, 0)));
+                    ctx.fire();
+                } else {
+                    ctx.releaseFire();
+                }
+            }
+            const gate = sb.gates[sb.gateIndex];
+            const wantX = gate ? gate.x : 0;
+            const dx = wantX - sb.x;
+            ctx.move(0, dx > 0.6 ? 1 : dx < -0.6 ? -1 : 0, false);
         }
     });
 })(window);
@@ -27772,6 +28504,26 @@
             const spinRing = `<svg viewBox="0 0 52 52" style="width:40px;height:40px;flex-shrink:0;transform:rotate(-90deg)"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="5"/><circle cx="26" cy="26" r="22" fill="none" stroke="${D.armedT > 0 ? '#4ade80' : '#f59e0b'}" stroke-width="5" stroke-dasharray="138.2" stroke-dashoffset="${dash}" stroke-linecap="round"/></svg>`;
             const sbNote = D.isSandbox ? `<span><b>[TAB/B]</b> SANDBOX • <b>[P]</b> PLACE • <b>[R]</b> RESET • <b>[F]</b> SLOW-MO ${D.sb.slowMoAir ? '<b style="color:#38bdf8">ON</b>' : 'OFF'}</span>` : `<span>SCOPE <b>${scopeLeft.toFixed(2)}s</b></span><span>FALLS <b>${D.attempts}</b></span>`;
             return `${killcamFX}<div class="course-console flight-console" style="gap:10px 14px;">${spinRing}<div><div style="display:flex;gap:12px;align-items:center;"><strong>${mapName} • ${D.isSandbox ? 'SANDBOX' : FLIGHTS[Math.min(D.round, 5) - 1].name + ' (' + Math.min(D.round, D.totalRounds) + '/' + D.totalRounds + ')'}</strong><span>${status}</span>${sbNote}</div>${D.armedT > 0 ? `<div class="fun-bar" style="margin-top:4px;height:5px;"><i style="width:${winPct}%;background:linear-gradient(90deg,#4ade80,#fde047)"></i></div>` : ''}</div></div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.killcamT > 0) { ctx.releaseFire(); ctx.interact('Space'); return; }
+            if (!D.inAir) { ctx.releaseFire(); ctx.interact('KeyE'); return; }
+            if (D.armedT <= 0) {
+                ctx.releaseFire();
+                P.yaw += ctx.dt * 24;
+                ctx.camera.rotation.set(0, P.yaw, 0, 'YXZ');
+                return;
+            }
+            const tg = (D.runners || []).find((r) => r.alive) || (D.runner && D.runner.alive ? D.runner : null);
+            if (tg) {
+                ctx.aimAt(tg.root.position.clone().add(V(0, 1.35, 0)));
+                ctx.ads(true);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -29303,6 +30055,26 @@
                 return `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>FORM ${D.bowserForm}/3 • ${D.formMeta.name}${actBadge}</span><b>${Math.round(D.bowser.hp)} / ${D.bowser.maxHp}</b></div><div class="fun-bar"><i style="width:${pct}%;background:${grad}"></i></div></div></div>`;
             }
             return `<div class="fun-panel"><div class="mgx-chip"><b>${D.world ? D.world.name : ''}</b></div><div class="mgx-chip">PRISMS <b>${D.ringsTaken}</b></div><div class="mgx-chip">LIFT <b>${D.boostReady ? 'READY [V]' : 'SPENT'}</b></div><div class="mgx-chip">COINS <b>${D.coins}</b></div><div class="mgx-chip">POWER <b>${D.hasGuns ? 'FAMAS + DEAGLE' : D.power.toUpperCase()}</b></div><div class="mgx-chip">GOAL <b>${Math.max(0, Math.round(BO.Player.pos.z - (D.goalZ || -120)))} m</b></div>${D.nearPipe ? '<div class="mgx-chip mgx-hot">PRESS <b>[E / C]</b> ENTER PIPE</div>' : ''}</div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.bowserForm > 0 && D.bowser && D.bowser.alive) {
+                ctx.aimAt(D.bowser.root.position.clone().add(V(0, 1.5, 0)));
+                ctx.ads(false);
+                ctx.fire();
+                ctx.move(-1, 0, false);
+                return;
+            }
+            ctx.releaseFire();
+            const pit = (D.pits || []).find((pt) => pt.z < P.pos.z && (P.pos.z - pt.z) < pt.half + 3.2);
+            if (pit || (D.stageIdx === 2 && P.pos.z < -12 && P.pos.y < 1.2)) {
+                ctx.jump();
+                if (!P.onGround && D.boostReady) ctx.interact('KeyV');
+            }
+            const gz = D.goalZ || -120;
+            ctx.aimAt(V(0, 1.5, gz));
+            ctx.moveToward(0, gz, true, 0.5);
         }
     });
 })(window);
@@ -30234,6 +31006,23 @@
             if (S.data.questUi) S.data.questUi.remove();
             if (S.data.compassUi) S.data.compassUi.remove();
             if (S.data.mapBox) S.data.mapBox.remove();
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            ctx.releaseFire();
+            if (D.mode === 'battle') {
+                ctx.move(0, 0, false);
+                const u = D.party[D.turnIdx];
+                if (!D.busy && u && u.atb >= 100 && D.subMenu === 'main') ctx.interact('Digit1');
+                return;
+            }
+            if (D.mode !== 'explore') { ctx.move(0, 0, false); return; }
+            const order = [!D.quests.elder && 'elder', !D.quests.aria && 'aria', !D.quests.vex && 'vex', !D.quests.titus && 'titus', 'sanctum'].find(Boolean);
+            const npc = (D.npcs || []).find((n) => n.id === order);
+            if (!npc) return;
+            ctx.aimAt(V(npc.pos.x, 1.5, npc.pos.z));
+            if (ctx.moveToward(npc.pos.x, npc.pos.z, true, 3.0)) ctx.interact('KeyE');
         }
     });
 
@@ -30720,6 +31509,22 @@
             const tempChip = D.entrant && D.entrant.tempScanned ? `<div class="mgx-chip ${parseFloat(D.entrant.tempC) >= 38.5 ? 'mgx-bad' : 'mgx-hot'}">${gaugeIco}TEMP <b>${D.entrant.tempC}°C</b></div>` : `<div class="mgx-chip">${gaugeIco}TEMP <b>[T] SCAN</b></div>`;
             return `<div class="fun-panel"><div class="mgx-chip">${bioIco}SURVIVORS <b>${healthy}</b></div><div class="mgx-chip ${inf > 0 ? 'mgx-bad' : ''}">${lockIco}OUTBREAKS <b>${inf}</b></div><div class="mgx-chip ${holdingMag ? 'mgx-hot' : ''}">${holdingMag ? '🔎 <b>MAGNIFIER [RMB]</b>' : `AMMO <b>${ammo}</b>`}</div>${tempChip}<div class="mgx-chip">${bioIco}${D.uvOn ? 'UV ON' : 'STD LIGHT'}</div><div class="mgx-chip"><b>[2]</b> LENS • <b>[F]</b> MANUAL • <b>[E]</b> IN / <b>[X]</b> DENY</div></div>
             ${D.entrant ? `<div class="fun-panel" style="margin-top:4px;font-size:11.5px;color:#fde68a;"><b>${D.entrant.vName}:</b> ${esc(D.dialogTxt)}</div>` : ''}`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            const inf = (D.survivors || []).find((s) => s.infected && s.tg && s.tg.alive);
+            if (inf) {
+                ctx.aimAt(inf.fig.root.position.clone().add(V(0, 1.35, 0)));
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            ctx.releaseFire();
+            if (D.entrant && D.entrant.walkZ >= -7.3) {
+                if (!D.entrant.tempScanned) ctx.interact('KeyT');
+                else ctx.interact(D.entrant.infected ? 'KeyX' : 'KeyE');
+            }
         }
     });
 })(window);
@@ -31448,6 +32253,25 @@
                 stats: [['MIMICS BUSTED', (10 - D.mimicsLeft) + ' / 10'], ['REAL PROPS BROKEN', D.falseShots], ['SONAR PINGS', D.pings], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(160 + S.score * 0.04 + stars * 140)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            if (D.sonarCd <= 0) ctx.interact('KeyE');
+            const mimics = (S.targets || []).filter((t) => t.isToyProp && t.isMimic && t.alive);
+            if (!mimics.length) { ctx.releaseFire(); ctx.move(0, 0, false); return; }
+            mimics.sort((a, b) => a.root.position.distanceToSquared(ctx.P.pos) - b.root.position.distanceToSquared(ctx.P.pos));
+            const m = mimics[0];
+            const aim = m.root.position.clone().add(V(0, 0.72, 0));
+            const los = BO.World.hasLineOfSight(cx, cy, cz, aim.x, aim.y, aim.z);
+            ctx.aimAt(aim);
+            if (!los || aim.distanceTo(ctx.P.pos) > 10) {
+                ctx.moveToward(aim.x, aim.z, true, 3.0);
+            } else {
+                ctx.move(0, 0, false);
+            }
+            if (los) { ctx.ads(false); ctx.fire(); }
+            else ctx.releaseFire();
         }
     });
 
@@ -32067,6 +32891,28 @@
                 stats: [['SKYSCRAPERS RAZED', D.destroyedBldgs + ' / ' + D.totalBldgs], ['MECHA-TITAN MK-IX', won ? 'DESTROYED' : D.mechaSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['TOTAL KILLS', S.kills]],
                 xp: Math.round(180 + S.score * 0.035 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, kj = D.kj;
+            if (kj && kj.stompCd <= 0) ctx.interact('Space');
+            if (kj && (kj.meteorCd || 0) <= 0) ctx.interact('KeyE');
+            if (kj && kj.pulseCd <= 0) ctx.interact('KeyQ');
+            const m = D.mecha && D.mecha.alive ? D.mecha : null;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (m) {
+                const aim = m.root.position.clone().add(V(0, 12, 0));
+                ctx.aimAt(aim);
+                ctx.moveToward(m.root.position.x, m.root.position.z, true, 16);
+                ctx.fire();
+            } else if (best) {
+                ctx.aimAt(best.pos);
+                ctx.moveToward(best.pos.x, best.pos.z, true, 8);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+                ctx.move(1, 0, true);
+            }
         }
     });
 })(window);
@@ -32781,6 +33627,22 @@
                 stats: [['RING-OUT KOs', D.kos], ['RIVALS REMAINING', Math.max(0, D.aliveCount - (D.cars[0].alive ? 1 : 0))], ['CHASSIS WEAR', D.cars[0].damage + '%']],
                 xp: Math.round(160 + S.score * 0.03 + stars * 140)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, me = D.cars && D.cars[0];
+            if (!me || !me.alive || me.falling) { ctx.move(0, 0, false); ctx.releaseFire(); return; }
+            if (me.nitroCd <= 0) ctx.interact('ShiftLeft');
+            if (me.repulseCd <= 0) ctx.interact('KeyQ');
+            const rc = Math.hypot(me.pos.x, me.pos.z);
+            let gx = 0, gz = 0;
+            if (rc <= D.arenaR - 8.5) {
+                const others = D.cars.filter((c) => c !== me && c.alive && !c.falling && Math.hypot(c.pos.x, c.pos.z) < D.arenaR - 4.5).sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                if (others.length) { gx = others[0].pos.x; gz = others[0].pos.z; }
+            }
+            ctx.aimAt(V(gx, 1.2, gz));
+            ctx.move(rc > D.arenaR - 7.5 ? 0.6 : 1, 0, false);
+            if (me.empCd <= 0) ctx.fire(); else ctx.releaseFire();
         }
     });
 
@@ -33396,6 +34258,53 @@
                 stats: [['VIP BURGERS SERVED', D.served], ['PESTS ELIMINATED', S.kills], ['TOPPINGS STOLEN', D.stolen]],
                 xp: Math.round(170 + S.score * 0.03 + stars * 145)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const fireB = (D.burners || []).find((b) => b.state === 'fire');
+            const raider = (D.raiders || []).find((r) => r.tgt.alive && r.tgt.basePos.distanceTo(P.pos) < 9.5);
+            if (fireB) {
+                const v = ctx.nearestTarget((t) => t.isValve || t.valve);
+                ctx.aimAt(v ? v.pos : fireB.pos.clone().add(V(0, 2.7, 0)));
+                ctx.ads(false); ctx.fire();
+            } else if (raider) {
+                ctx.aimAt(raider.tgt.basePos.clone().add(V(0, 0.8, 0)));
+                ctx.ads(false); ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const tk = (D.tickets || [])[0], plate = (D.plates || [])[0];
+            if (!tk || !plate) { ctx.move(0, 0, false); return; }
+            const have = plate.items.slice();
+            let missing = null;
+            for (const req of tk.spec.need) {
+                const idx = have.indexOf(req);
+                if (idx >= 0) have.splice(idx, 1);
+                else { missing = req; break; }
+            }
+            let dest = null, interact = false;
+            if (!missing) { dest = D.bellPos; interact = true; }
+            else if (D.held === 'raw_patty') {
+                const b = (D.burners || []).find((x) => x.state === 'empty');
+                if (b) { dest = b.pos; interact = true; }
+            } else if (D.held) {
+                dest = plate.pos; interact = true;
+            } else {
+                const cooked = (D.burners || []).find((x) => x.state === 'cooked');
+                if (cooked && tk.spec.need.includes('cooked_patty')) { dest = cooked.pos; interact = true; }
+                else {
+                    const wantId = missing === 'cooked_patty' ? 'raw_patty' : missing;
+                    const cr = (D.crates || []).find((c) => c.ing.id === wantId);
+                    if (cr && (wantId !== 'raw_patty' || D.burners.some((b) => b.state === 'empty'))) { dest = cr.pos; interact = true; }
+                }
+            }
+            if (dest) {
+                if (!fireB && !raider) ctx.aimAt(V(dest.x, 1.3, dest.z));
+                if (ctx.moveToward(dest.x, dest.z, true, 1.8) && interact) ctx.interact('KeyE');
+            } else {
+                ctx.move(0, 0, false);
+            }
         }
     });
 
@@ -33966,6 +34875,31 @@
                 stats: [['CORSAIR ZEPPELINS SUNK', D.zepsSunk], ['IRON KRAKEN FLAGSHIP', D.bossDefeated ? 'SUNK' : D.bossSpawned ? 'SURVIVED' : 'NOT REACHED'], ['FINAL HULL INTEGRITY', Math.ceil(D.shipHp) + '%']],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if ((D.salvoAllCd || 0) <= 0) ctx.interact('KeyQ');
+            const br = (D.boarders || []).find((b) => b.tgt.alive);
+            const zp = (D.zeppelins || []).find((z) => z.tgt.alive);
+            const tg = br || zp;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg === zp ? 1.8 : 1.2, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (D.shipHp < 65 && D.repairCd <= 0 && D.repairPos) {
+                if (ctx.moveToward(D.repairPos.x, D.repairPos.z, true, 2.2)) ctx.interact('KeyE');
+            } else {
+                const can = (D.cannons || []).find((c) => c.cd <= 0);
+                if (can && D.zeppelins.some((z) => z.tgt.alive)) {
+                    if (ctx.moveToward(can.pos.x, can.pos.z, true, 2.2)) ctx.interact('KeyE');
+                } else {
+                    ctx.move(0, 0, false);
+                }
+            }
         }
     });
 })(window);
@@ -34585,6 +35519,21 @@
                 stats: [['TAN FORCES DEFEATED', D.waveKilled], ['TAN BARON BIPLANE', D.biplaneDown ? 'SHOT DOWN' : D.biplaneSpawned ? 'SURVIVED' : 'NOT REACHED'], ['HQ FLAG INTEGRITY', Math.ceil(D.flagHp) + '%']],
                 xp: Math.round(175 + S.score * 0.032 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.allyCd <= 0) ctx.interact('KeyQ');
+            const bp = D.biplane && D.biplane.tgt.alive ? D.biplane : null;
+            const foes = (D.enemies || []).filter((e) => e.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(D.hqPos) - b.tgt.basePos.distanceToSquared(D.hqPos));
+            const aim = bp ? bp.tgt.basePos.clone() : (foes[0] ? foes[0].tgt.basePos.clone().add(V(0, 1.0, 0)) : null);
+            if (aim) {
+                ctx.aimAt(aim);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -35008,6 +35957,23 @@
                 stats: [['CHECKMATE DELIVERED', D.checkmate ? 'YES' : 'NO'], ['BLACK PIECES CAPTURED', S.kills], ['WHITE KING INTEGRITY', Math.ceil(D.whiteKingHp) + '%']],
                 xp: Math.round(180 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.commandCd <= 0) ctx.interact('KeyE');
+            const guardUp = this._royalGuardAlive(S);
+            const cands = (D.blackPieces || []).filter((bp) => bp.tgt.alive && (bp.role !== 'king' || !guardUp));
+            cands.sort((a, b) => a.tgt.basePos.distanceToSquared(D.whiteKingPos) - b.tgt.basePos.distanceToSquared(D.whiteKingPos));
+            if (cands.length) {
+                ctx.aimAt(cands[0].tgt.basePos.clone().add(V(0, 1.4, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.04) % TAU;
+            ctx.moveToward(Math.cos(ang) * 8, 8 + Math.sin(ang) * 3, true, 0.5);
         }
     });
 
@@ -35485,6 +36451,22 @@
                 stats: [['SPECTERS CAPTURED', D.captured], ['LORD VOLTAIRE', D.bossTrapped ? 'SEALED' : D.bossSpawned ? 'ESCAPED' : 'NOT SUMMONED'], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(180 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.overheated) { P.triggerHeld = false; ctx.interact('KeyR'); return; }
+            const tg = (D.boss && D.ghosts.includes(D.boss)) ? D.boss : (D.ghosts && D.ghosts[0]);
+            if (!tg) { P.triggerHeld = false; ctx.move(0, 0, false); return; }
+            ctx.aimAt(tg.pos.clone().add(V(0, 1.1, 0)));
+            P.triggerHeld = true;
+            const dist = tg.pos.distanceTo(P.pos);
+            if (dist > 14) ctx.moveToward(tg.pos.x, tg.pos.z, true, 8);
+            else ctx.move(0, 0, false);
+            const thr = tg.spec && tg.spec.boss ? 0.25 : 0.45;
+            if (D.trapCd <= 0 && (tg.stamina / (tg.maxStamina || 100)) <= thr && dist < 4.5) {
+                ctx.interact('KeyE');
+            }
         }
     });
 })(window);
@@ -36010,6 +36992,23 @@
                 stats: [['ARENA KILLS', D.killsCount], ['SPARTACUS REX', D.bossSlain ? 'VANQUISHED' : D.bossSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['BEST STREAK', S.maxCombo]],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.tauntCd <= 0) ctx.interact('KeyE');
+            const foes = (D.foes || []).filter((f) => f.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            const ch = (D.chariots || []).find((c) => c.tgt.alive);
+            const tg = foes[0] || ch;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, 1.35, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.045) % TAU;
+            ctx.moveToward(Math.cos(ang) * 10, Math.sin(ang) * 10, true, 0.5);
         }
     });
 
@@ -36726,6 +37725,39 @@
                 stats: [['HULL BREACHES WELDED', D.welds + ' / 4'], ['CARRIER CORES DESTROYED', D.coresDestroyed + ' / 3'], ['STATION O2 REMAINING', Math.ceil(D.o2) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const br = (D.breaches || []).find((b) => b.ruptured);
+            if (br) {
+                const dist = P.pos.distanceTo(br.pos);
+                ctx.aimAt(br.pos.clone().add(V(0, 0.5, 0)));
+                ctx.holdKey('Space', br.pos.y > P.pos.y + 0.7);
+                ctx.holdKey('KeyC', br.pos.y < P.pos.y - 0.7);
+                if (dist > 3.6) {
+                    ctx.releaseFire();
+                    ctx.moveToward(br.pos.x, br.pos.z, true, 2.0);
+                } else {
+                    ctx.move(0, 0, false);
+                    P.triggerHeld = true;
+                    ctx.fire();
+                }
+                return;
+            }
+            ctx.holdKey('Space', false);
+            ctx.holdKey('KeyC', false);
+            ctx.move(0, 0, false);
+            const core = D.carrier && !D.carrierDown && (D.carrier.cores || []).find((c) => c.tgt.alive);
+            const drone = (D.drones || []).find((d) => d.tgt.alive);
+            const tg = core ? core.tgt : (drone ? drone.tgt : null);
+            if (tg) {
+                ctx.aimAt(tg.basePos || tg.root.position);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 })(window);
@@ -37456,6 +38488,24 @@
                 stats: [['ABYSSAL BEASTS SLAIN', D.slain], ['ABYSSAL KRAKEN', D.krakenSlain ? 'VANQUISHED' : D.krakenSpawned ? 'SURVIVED' : 'NOT SURFACED'], ['HABITAT DOME INTEGRITY', Math.ceil(D.domeHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.sonarCd <= 0) ctx.interact('KeyQ');
+            if (D.slamCd <= 0) ctx.interact('KeyE');
+            const kr = D.kraken && D.kraken.tgt.alive ? D.kraken : null;
+            const beasts = (D.beasts || []).filter((b) => b.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            const tg = kr || beasts[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isKraken ? 3.0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const ang = (ctx.step * 0.03) % TAU;
+            ctx.moveToward(D.domePos.x + Math.cos(ang) * 12, D.domePos.z + Math.sin(ang) * 12, true, 0.5);
         }
     });
 
@@ -38047,6 +39097,29 @@
                 stats: [['DINOSAURS NEUTRALIZED', D.slain], ['ALPHA T-REX', D.trexSlain ? 'FELLED' : D.trexSpawned ? 'SURVIVED' : 'NOT BREACHED'], ['JEEP #18 CONDITION', Math.ceil(D.jeepHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.flareCd <= 0) ctx.interact('KeyQ');
+            if (D.hornCd <= 0) ctx.interact('KeyE');
+            const cap = (D.capacitors || []).find((c) => c.cd <= 0);
+            const rex = D.trex && D.trex.tgt.alive ? D.trex : null;
+            const dinos = (D.dinos || []).filter((d) => d.tgt.alive).sort((a, b) => a.tgt.basePos.distanceToSquared(P.pos) - b.tgt.basePos.distanceToSquared(P.pos));
+            if (cap && dinos.length >= 2) {
+                ctx.aimAt(cap.pos);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            const tg = rex || dinos[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isRex ? 2.2 : tg.isPtera ? 0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
         }
     });
 
@@ -38450,6 +39523,26 @@
                 stats: [['HORDE & ENGINES DESTROYED', D.killsCount], ['WARLORD GRIMJAW', D.bossSlain ? 'VANQUISHED' : D.bossSpawned ? 'SURVIVED' : 'NOT SUMMONED'], ['PORTCULLIS INTEGRITY', Math.ceil(D.gateHp) + '%']],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const boss = D.boss && D.boss.tgt.alive ? D.boss : null;
+            const units = (D.units || []).filter((u) => u.tgt.alive).sort((a, b) => b.tgt.basePos.z - a.tgt.basePos.z);
+            const tg = boss || units[0];
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isBoss ? 1.8 : 1.2, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const bal = (D.ballistae || []).find((b) => (b.cd || 0) <= 0);
+            if (bal && units.length) {
+                if (ctx.moveToward(bal.pos.x, bal.pos.z, true, 2.5)) ctx.interact('KeyE');
+            } else {
+                ctx.move(0, 0, false);
+            }
         }
     });
 })(window);
@@ -38937,6 +40030,27 @@
                 stats: [['SYNDICATE BIKERS & VTOLS', D.killsCount], ['VALKYRIE GUNSHIP', D.gunshipDown ? 'DESTROYED' : D.gunshipSpawned ? 'ESCAPED' : 'NOT INTERCEPTED'], ['HOVERBIKE HULL', Math.ceil(D.bikeHp) + '%']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.nitroCd <= 0) ctx.interact('KeyQ');
+            if ((D.empCd || 0) <= 0 && (D.bikers || []).some((b) => b.tgt.alive)) ctx.interact('KeyF');
+            const closeBiker = (D.bikers || []).find((b) => b.tgt.alive && Math.abs(b.tgt.basePos.x - D.bikeX) < 3.5 && Math.abs(b.tgt.basePos.z - 12) < 6);
+            if (closeBiker && D.katanaCd <= 0) ctx.interact('KeyE');
+            const gs = D.gunship && D.gunship.tgt.alive ? D.gunship : null;
+            const bk = (D.bikers || []).find((b) => b.tgt.alive);
+            const tg = gs || bk;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg.isGunship ? 0 : 1.0, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const wantX = (D.boosts && D.boosts[0] && D.boosts[0].z < 12) ? D.boosts[0].x : 0;
+            const dx = wantX - D.bikeX;
+            ctx.move(0, dx > 0.6 ? 1 : dx < -0.6 ? -1 : 0, false);
         }
     });
 
@@ -39359,6 +40473,40 @@
                 stats: [['PINBALLS SHATTERED', D.ballsShattered], ['MULTIBALL JACKPOTS', D.jackpots], ['PINBALL WIZARD BOSS', D.wizardDown ? 'DEFEATED' : D.wizardSpawned ? 'SURVIVED' : 'NOT SUMMONED']],
                 xp: Math.round(190 + S.score * 0.032 + stars * 160)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (P.pos.x > 13.0) {
+                const wx = P.pos.z > -18.5 ? 16.5 : 8.0;
+                const wz = -22.0;
+                ctx.aimAt(V(wx, 1.5, wz));
+                ctx.moveToward(wx, wz, true, 0.5);
+                if (P.pos.z > 10) ctx.interact('Space');
+                ctx.releaseFire();
+                return;
+            }
+            if (D.nudgeCd <= 0) ctx.interact('KeyF');
+            if ((D.balls || []).some((b) => b.tgt.alive && b.tgt.basePos.z > 10)) {
+                ctx.interact('KeyQ');
+                ctx.interact('KeyE');
+            }
+            const wz = D.wizard && D.wizard.tgt.alive ? D.wizard : null;
+            const mlIdx = (D.magicLit || []).findIndex((lit) => !lit);
+            const ml = mlIdx >= 0 && D.magicLetters && D.magicLetters[mlIdx] ? D.magicLetters[mlIdx] : null;
+            const ball = (D.balls || []).find((b) => b.tgt.alive);
+            const aim = wz ? wz.tgt.basePos.clone().add(V(0, 2.2, 0))
+                : ball ? ball.tgt.basePos.clone()
+                : ml ? ml.tgt.basePos.clone().add(V(0, 0.5, 0)) : null;
+            if (aim) {
+                ctx.aimAt(aim);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (!aim) ctx.move(0, 0, false);
+            else ctx.moveToward(0, 4, true, 2.0);
         }
     });
 })(window);

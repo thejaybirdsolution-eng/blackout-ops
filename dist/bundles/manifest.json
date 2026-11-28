@@ -245,10 +245,10 @@
     "minigames": {
       "name": "minigames",
       "path": "dist/bundles/minigames.bundle.js",
-      "hash": "8203d089d8",
+      "hash": "4eb2aa217f",
       "fileCount": 42,
-      "rawBytes": 2423812,
-      "gzipBytes": 631913,
+      "rawBytes": 2476711,
+      "gzipBytes": 645008,
       "files": [
         "src/minigames/MinigameHelpers.js",
         "src/minigames/MinigameCore.js",

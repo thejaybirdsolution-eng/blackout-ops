@@ -684,7 +684,15 @@
                 });
             });
         },
-        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); }
+        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((tg) => !tg.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            ctx.aimAt(best.pos);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* ================================================================
@@ -952,7 +960,15 @@
                 });
             });
         },
-        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); }
+        dispose() { if (BO.MinigameAudio) BO.MinigameAudio.stop(); },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const best = ctx.nearestTarget((tg) => !tg.penalty);
+            if (!best) { ctx.ads(false); ctx.releaseFire(); return; }
+            ctx.aimAt(best.pos);
+            ctx.ads(false);
+            ctx.fire();
+        }
     });
 
     /* ================================================================

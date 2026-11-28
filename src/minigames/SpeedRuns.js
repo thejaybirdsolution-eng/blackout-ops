@@ -556,7 +556,35 @@
             let next = -1; for (let i = 0; i < GAUNTLET.length; i++) if (SR.alive(S, i) > 0) { next = i; break; }
             return SR.panel(SR.chip('ENEMIES LEFT', SR.alive(S)) + (next >= 0 ? SR.chip('ZONE', (next + 1) + ' / 6') : ''), S);
         },
-        stats: (S) => [['ENEMIES', (S.data.total - SR.alive(S)) + ' / ' + S.data.total], ['HEADSHOTS', S.headshots], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']]
+        stats: (S) => [['ENEMIES', (S.data.total - SR.alive(S)) + ' / ' + S.data.total], ['HEADSHOTS', S.headshots], ['ACCURACY', S.shots ? Math.round(S.shotHits / S.shots * 100) + '%' : '—']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            const liveZ = (D.zs || []).filter((z) => z.alive).sort((a, b) => b.pos.z - a.pos.z);
+            if (best) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (liveZ.length) {
+                const z = liveZ[0];
+                const stuck = D._qaPrevPos && D._qaPrevPos.distanceTo(P.pos) < 0.04;
+                D._qaPrevPos = P.pos.clone();
+                if (best && best.distSq < 12 * 12) {
+                    ctx.move(0, 0, false);
+                } else {
+                    const wpX = stuck ? (((ctx.step >> 4) % 2) ? 6.5 : -6.5) : 0;
+                    const wpZ = Math.max(z.pos.z + 3, P.pos.z - 12);
+                    if (!best) ctx.aimAt(V(wpX, 1.5, wpZ));
+                    ctx.moveToward(Math.abs(P.pos.z - z.pos.z) > 16 && !stuck ? 0 : z.pos.x, wpZ, true, 0.8);
+                }
+            } else {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -836,7 +864,35 @@
             const postHtml = posts.map((p) => `<div class="sr-chip ${p.state === 'attack' && p.hp < 40 ? 'bad' : ''}">${p.name} ${p.state === 'saved' ? '<b>SAVED</b>' : p.state === 'idle' ? '<b>WAITING</b>' : `<span class="sr-bar"><i style="width:${p.hp}%;background:${p.hp > 50 ? '#22c55e' : p.hp > 25 ? '#f59e0b' : '#ef4444'}"></i></span><b>${SR.alive(S, p.name)} LEFT</b>`}</div>`).join('');
             return SR.panel(compassChip + postHtml + (S.data._stimT > 0 ? SR.chip('STIM', S.data._stimT.toFixed(1) + 's') : ''), S);
         },
-        stats: (S) => [['OUTPOSTS SAVED', S.data.posts.filter((p) => p.state === 'saved').length + ' / 3'], ['KILLS', S.kills], ['WEAKEST OUTPOST', Math.round(Math.min(...S.data.posts.map((p) => p.hp))) + '%']]
+        stats: (S) => [['OUTPOSTS SAVED', S.data.posts.filter((p) => p.state === 'saved').length + ' / 3'], ['KILLS', S.kills], ['WEAKEST OUTPOST', Math.round(Math.min(...S.data.posts.map((p) => p.hp))) + '%']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const activePost = D.posts.find((p) => p.state === 'attack');
+            const idlePost = D.posts.filter((p) => p.state === 'idle').sort((a, b) => Math.hypot(a.x - P.pos.x, a.z - P.pos.z) - Math.hypot(b.x - P.pos.x, b.z - P.pos.z))[0];
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            if (best && best.distSq < 58 * 58) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (activePost) {
+                const postZ = (D.zs || []).filter((z) => z.alive && z.srPost === activePost).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos))[0];
+                if (postZ && (!best || best.distSq > 18 * 18)) {
+                    if (!best) ctx.aimAt(postZ.pos.clone().add(V(0, 1.5, 0)));
+                    ctx.moveToward(postZ.pos.x, postZ.pos.z, true, 10.0);
+                } else {
+                    ctx.move(0, 0, false);
+                }
+            } else if (idlePost) {
+                if (!best) ctx.aimAt(V(idlePost.x, 1.6, idlePost.z));
+                ctx.moveToward(idlePost.x, idlePost.z, true, 4.0);
+            } else {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -1088,7 +1144,27 @@
                 S
             );
         },
-        stats: (S) => [['KILLED', S.data.killed + ' / ' + (1 + SPLITS * 2)], ['SPLITS', S.data.splits + ' / ' + SPLITS], ['HEADSHOTS', S.headshots]]
+        stats: (S) => [['KILLED', S.data.killed + ' / ' + (1 + SPLITS * 2)], ['SPLITS', S.data.splits + ' / ' + SPLITS], ['HEADSHOTS', S.headshots]],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P;
+            const best = ctx.nearestTarget((t) => !t.penalty);
+            const liveZ = (S.data.zs || []).filter((z) => z.alive).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos));
+            if (best) {
+                ctx.aimAt(best.pos);
+                ctx.ads(false);
+                ctx.fire();
+                ctx.move(0, 0, false);
+            } else if (liveZ.length) {
+                ctx.releaseFire();
+                const z = liveZ[0];
+                ctx.aimAt(z.pos.clone().add(V(0, 1.5, 0)));
+                ctx.moveToward(z.pos.x, z.pos.z, true, 4.0);
+            } else {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+            }
+        }
     });
 
     /* =====================================================================
@@ -1339,6 +1415,40 @@
                 S
             );
         },
-        stats: (S) => [['HEADSHOT KILLS', S.data.killed + ' / 50'], ['COLLATERALS', S.data.collaterals], ['BODY SHOTS', S.data.body], ['ROUNDS FIRED', S.shots + ' / 50']]
+        stats: (S) => [['HEADSHOT KILLS', S.data.killed + ' / 50'], ['COLLATERALS', S.data.collaterals], ['BODY SHOTS', S.data.body], ['ROUNDS FIRED', S.shots + ' / 50']],
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P, D = S.data;
+            const pk = (D.pickups || [])[0];
+            if (pk) ctx.moveToward(pk.x, pk.z, true, 1.0);
+            const w = P.activeWeapon;
+            if (!w || (w.mag <= 0 && w.reserve <= 0) || P.fireCooldown > 0) { ctx.releaseFire(); return; }
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            const live = (D.zs || []).filter((z) => z.alive && !z.dead).sort((a, b) => a.pos.distanceToSquared(P.pos) - b.pos.distanceToSquared(P.pos));
+            for (const z of live) {
+                const hp = V(0, 0, 0);
+                if (z.parts && z.parts.head && z.parts.head.getWorldPosition) z.parts.head.getWorldPosition(hp);
+                else hp.copy(z.pos).add(V(0, (z.height || 1.75) * 0.88, 0));
+                if (BO.World.hasLineOfSight(cx, cy, cz, hp.x, hp.y, hp.z)) {
+                    if (!pk) ctx.move(0, 0, false);
+                    ctx.aimAt(hp);
+                    ctx.ads(true);
+                    if (!z._qaShotAt || (S.t - z._qaShotAt) > 0.25) {
+                        z._qaShotAt = S.t;
+                        ctx.fire();
+                    } else {
+                        ctx.releaseFire();
+                    }
+                    return;
+                }
+            }
+            ctx.releaseFire();
+            if (!pk && live.length) {
+                ctx.aimAt(live[0].pos.clone().add(V(0, 1.5, 0)));
+                ctx.moveToward(live[0].pos.x, live[0].pos.z, true, 6.0);
+            } else if (!pk) {
+                ctx.move(0, 0, false);
+            }
+        }
     });
 })(window);

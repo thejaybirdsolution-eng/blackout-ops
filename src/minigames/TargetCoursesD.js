@@ -863,6 +863,72 @@
                 accuracy: S.shots ? S.shotHits / S.shots : 0,
                 xp: Math.round(150 + S.score * 0.05 + stars * 150)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const P = ctx.P;
+            const cx = ctx.camera.position.x, cy = ctx.camera.position.y, cz = ctx.camera.position.z;
+            let bestLos = null, bestD2 = Infinity;
+            for (const room of (S.data.rooms || [])) {
+                for (const c of (room.crims || [])) {
+                    if (!c.alive || c.penalty) continue;
+                    const aim = c.root.position.clone().add(V(0, 1.38, 0));
+                    const d2 = (aim.x - cx) ** 2 + (aim.y - cy) ** 2 + (aim.z - cz) ** 2;
+                    if (d2 < bestD2 && BO.World.hasLineOfSight(cx, cy, cz, aim.x, aim.y, aim.z)) {
+                        bestD2 = d2; bestLos = aim;
+                    }
+                }
+            }
+            if (bestLos) {
+                ctx.move(0, 0, false);
+                ctx.aimAt(bestLos);
+                ctx.ads(false);
+                ctx.fire();
+                return;
+            }
+            ctx.releaseFire();
+            if (P.pos.z > -3.5 && Math.abs(P.pos.x) > 1.0) {
+                ctx.aimAt(V(0, 1.5, -2));
+                ctx.moveToward(0, 1, true, 0.4);
+                return;
+            }
+            if (P.pos.z > -3.5) {
+                ctx.aimAt(V(0, 1.5, -8));
+                ctx.moveToward(0, -8, true, 0.4);
+                return;
+            }
+            const adj = {
+                foyer: ['living', 'dining', 'hall'],
+                living: ['foyer', 'library'],
+                dining: ['foyer'],
+                hall: ['foyer', 'kitchen'],
+                library: ['living', 'study'],
+                kitchen: ['hall', 'bedroom'],
+                study: ['library', 'gallery'],
+                gallery: ['study'],
+                bedroom: ['kitchen']
+            };
+            const curRoom = (S.data.rooms || []).slice().sort((a, b) =>
+                ((a.c[0] - P.pos.x) ** 2 + (a.c[1] - P.pos.z) ** 2) - ((b.c[0] - P.pos.x) ** 2 + (b.c[1] - P.pos.z) ** 2)
+            )[0];
+            if (!curRoom) return;
+            const targetRooms = (S.data.rooms || []).filter((r) => (r.crims || []).some((c) => c.alive));
+            if (!targetRooms.length) { ctx.move(0, 0, false); return; }
+            const q = [[curRoom.id]], seen = new Set([curRoom.id]);
+            let path = null;
+            const targetSet = new Set(targetRooms.map((r) => r.id));
+            while (q.length) {
+                const p = q.shift();
+                const last = p[p.length - 1];
+                if (targetSet.has(last)) { path = p; break; }
+                for (const nb of (adj[last] || [])) {
+                    if (!seen.has(nb)) { seen.add(nb); q.push([...p, nb]); }
+                }
+            }
+            const nextId = path && path.length > 1 ? path[1] : curRoom.id;
+            const nextRoom = (S.data.rooms || []).find((r) => r.id === nextId) || curRoom;
+            ctx.aimAt(V(nextRoom.c[0], 1.5, nextRoom.c[1]));
+            ctx.moveToward(nextRoom.c[0], nextRoom.c[1], true, 0.4);
         }
     });
 

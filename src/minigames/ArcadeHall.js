@@ -369,6 +369,19 @@
                 noGraph: D.times.length < 2,
                 xp: Math.round(100 + D.wins * 60 + stars * 120)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.phase !== 'draw' || !D.opp || !D.opp.fig) {
+                ctx.ads(false);
+                ctx.releaseFire();
+                return;
+            }
+            const headPos = D.opp.fig.root.position.clone().add(V(0, 1.55, 0));
+            ctx.aimAt(headPos);
+            ctx.ads(false);
+            ctx.fire();
         }
     });
 
@@ -834,6 +847,31 @@
             dispose(S) {
                 if (BO.MinigameAudio) BO.MinigameAudio.stop();
                 if (BO.Assets && BO.Assets.stopMusicClips) BO.Assets.stopMusicClips(0.25);
+            },
+            qaBot(S, L, ctx) {
+                if (!window.__qaBot) return;
+                const game = S.data.game, cab = S.data.cab;
+                if (!game || !cab || !cab.screen) { ctx.releaseFire(); return; }
+                let pick = null, bestScore = -1e9;
+                for (const o of game.objs) {
+                    if (o.dead) continue;
+                    const T = allTypes[o.kind];
+                    if (!T || T.penalty) continue;
+                    const s = (T.size || 24) * (0.35 + o.z * 1.1);
+                    const hb = T.hit ? T.hit(o, s) : { w: s, h: s * 0.8, cy: -s * 0.4 };
+                    const cx = o.x + (hb.cx || 0) * ((o.vx || 0) > 0 ? -1 : 1);
+                    const cy = o.y + hb.cy;
+                    if (cx < 6 || cx > SW - 6 || cy < 16 || cy > SH - 14) continue;
+                    const pri = (T.isCrate ? 500 : 0) + (o.z * 100);
+                    if (pri > bestScore) { bestScore = pri; pick = { cx, cy }; }
+                }
+                if (!pick) { ctx.releaseFire(); return; }
+                const lx = (pick.cx / SW - 0.5) * cab.W;
+                const ly = (0.5 - pick.cy / SH) * cab.H;
+                const wp = cab.screen.localToWorld(V(lx, ly, 0));
+                ctx.aimAt(wp);
+                ctx.ads(false);
+                ctx.fire();
             }
         });
     }

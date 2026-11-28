@@ -655,6 +655,39 @@
                     ${sk('3', '+50% SPD', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'FRENZY')}
                     <div class="fun-sk ${D.ult >= 100 ? 'ready' : ''}"><b>[4/Q] EPIC BOSS</b><small>${D.ult >= 100 ? 'SUMMON!' : Math.floor(D.ult) + '%'}</small></div>
                 </div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if (D.cd5 <= 0) ctx.interact('Digit1');
+            if (D.cdUnc <= 0) ctx.interact('Digit2');
+            if (D.cdSpd <= 0) ctx.interact('Digit3');
+            if (D.ult >= 100) ctx.interact('KeyQ');
+            let targetPos = null;
+            if (!D.siege.gateOpen) {
+                const d0 = D.siege.doors && D.siege.doors.find((d) => d.hp > 0);
+                targetPos = d0 ? V(d0.side * 2.35, 1.3, -9.15) : V(0, 1.3, -9.15);
+            } else {
+                const hum = (D.humans || []).find((h) => h.alive);
+                const tur = (D.siege.turrets || []).find((t) => t.alive);
+                const nest = (D.nests || []).find((n) => !n.captured);
+                if (hum) targetPos = hum.root.position.clone().add(V(0, 1.2, 0));
+                else if (tur) targetPos = tur.root.position ? tur.root.position.clone().add(V(0, 1.0, 0)) : V(0, 1.2, -26);
+                else if (D.siege.awake && D.siege.hp > 0) targetPos = D.siege.root.position.clone().add(V(0, 1.8, 0));
+                else if (nest) targetPos = nest.root.position.clone().add(V(0, 1.0, 0));
+            }
+            if (targetPos) {
+                ctx.aimAt(targetPos);
+                const d = Math.hypot(targetPos.x - P.pos.x, targetPos.z - P.pos.z);
+                ctx.moveToward(targetPos.x, targetPos.z, true, 2.2);
+                if (d < 5.0 && D.cdMelee <= 0) ctx.interact('KeyV');
+                if (D.siege.slamCd <= 0 && d < 7) ctx.interact('KeyF');
+                if (D.siege.pounceCd <= 0 && d > 7 && d < 18) ctx.interact('KeyC');
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+                ctx.move(0, 0, false);
+            }
         }
     });
 
@@ -1020,6 +1053,33 @@
             const action = next ? ({ trap: 'JUMP', beam: 'DUCK', ice: 'BREAK ICE' }[next.kind] + ' · ' + Math.ceil(sb.z - next.z) + ' m') : '';
             const modeLbl = sb.grabTime > 0 ? 'GRAB ' + sb.grabTime.toFixed(1) + 's' : 'GATES ' + sb.cleanGates + '/' + sb.gateIndex + ' • GRABS ' + sb.grabs;
             return `<div class="fun-panel"><div class="mgx-chip">SPEED <b>${Math.round(sb.speed * 3.6)} KM/H</b></div><div class="mgx-chip">SLOPE <b>${pct}%</b></div><div class="mgx-chip ${sb.hp < 45 ? 'mgx-bad' : ''}">HP <b>${sb.hp}</b></div><div class="mgx-chip">${modeLbl}</div>${action ? '<div class="mgx-chip">' + action + '</div>' : ''}</div>`;
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data;
+            if (D.rally) { ctx.move(1, 0, false); return; }
+            const sb = D.sb;
+            const obs = (D.obstacles || []).find((o) => !o.hit && o.z < sb.z && sb.z - o.z < 18 && Math.abs(sb.x - o.x) < (o.w || 2) * 0.65 + 0.8);
+            if (obs) {
+                if (obs.kind === 'trap' && sb.y <= 0.05) ctx.interact('Space');
+                else if (obs.kind === 'beam' && sb.slideT <= 0) ctx.interact('KeyC');
+                else if (obs.kind === 'ice' && obs.tg && obs.tg.alive) {
+                    ctx.aimAt(obs.tg.root.position.clone().add(V(0, 1.0, 0)));
+                    ctx.fire();
+                }
+            } else {
+                const rd = (D.riders || []).find((r) => r.alive);
+                if (rd) {
+                    ctx.aimAt(rd.root.position.clone().add(V(0, 1.2, 0)));
+                    ctx.fire();
+                } else {
+                    ctx.releaseFire();
+                }
+            }
+            const gate = sb.gates[sb.gateIndex];
+            const wantX = gate ? gate.x : 0;
+            const dx = wantX - sb.x;
+            ctx.move(0, dx > 0.6 ? 1 : dx < -0.6 ? -1 : 0, false);
         }
     });
 })(window);

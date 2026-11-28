@@ -706,6 +706,22 @@
                 stats: [['RING-OUT KOs', D.kos], ['RIVALS REMAINING', Math.max(0, D.aliveCount - (D.cars[0].alive ? 1 : 0))], ['CHASSIS WEAR', D.cars[0].damage + '%']],
                 xp: Math.round(160 + S.score * 0.03 + stars * 140)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, me = D.cars && D.cars[0];
+            if (!me || !me.alive || me.falling) { ctx.move(0, 0, false); ctx.releaseFire(); return; }
+            if (me.nitroCd <= 0) ctx.interact('ShiftLeft');
+            if (me.repulseCd <= 0) ctx.interact('KeyQ');
+            const rc = Math.hypot(me.pos.x, me.pos.z);
+            let gx = 0, gz = 0;
+            if (rc <= D.arenaR - 8.5) {
+                const others = D.cars.filter((c) => c !== me && c.alive && !c.falling && Math.hypot(c.pos.x, c.pos.z) < D.arenaR - 4.5).sort((a, b) => a.pos.distanceToSquared(me.pos) - b.pos.distanceToSquared(me.pos));
+                if (others.length) { gx = others[0].pos.x; gz = others[0].pos.z; }
+            }
+            ctx.aimAt(V(gx, 1.2, gz));
+            ctx.move(rc > D.arenaR - 7.5 ? 0.6 : 1, 0, false);
+            if (me.empCd <= 0) ctx.fire(); else ctx.releaseFire();
         }
     });
 
@@ -1321,6 +1337,53 @@
                 stats: [['VIP BURGERS SERVED', D.served], ['PESTS ELIMINATED', S.kills], ['TOPPINGS STOLEN', D.stolen]],
                 xp: Math.round(170 + S.score * 0.03 + stars * 145)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            const fireB = (D.burners || []).find((b) => b.state === 'fire');
+            const raider = (D.raiders || []).find((r) => r.tgt.alive && r.tgt.basePos.distanceTo(P.pos) < 9.5);
+            if (fireB) {
+                const v = ctx.nearestTarget((t) => t.isValve || t.valve);
+                ctx.aimAt(v ? v.pos : fireB.pos.clone().add(V(0, 2.7, 0)));
+                ctx.ads(false); ctx.fire();
+            } else if (raider) {
+                ctx.aimAt(raider.tgt.basePos.clone().add(V(0, 0.8, 0)));
+                ctx.ads(false); ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            const tk = (D.tickets || [])[0], plate = (D.plates || [])[0];
+            if (!tk || !plate) { ctx.move(0, 0, false); return; }
+            const have = plate.items.slice();
+            let missing = null;
+            for (const req of tk.spec.need) {
+                const idx = have.indexOf(req);
+                if (idx >= 0) have.splice(idx, 1);
+                else { missing = req; break; }
+            }
+            let dest = null, interact = false;
+            if (!missing) { dest = D.bellPos; interact = true; }
+            else if (D.held === 'raw_patty') {
+                const b = (D.burners || []).find((x) => x.state === 'empty');
+                if (b) { dest = b.pos; interact = true; }
+            } else if (D.held) {
+                dest = plate.pos; interact = true;
+            } else {
+                const cooked = (D.burners || []).find((x) => x.state === 'cooked');
+                if (cooked && tk.spec.need.includes('cooked_patty')) { dest = cooked.pos; interact = true; }
+                else {
+                    const wantId = missing === 'cooked_patty' ? 'raw_patty' : missing;
+                    const cr = (D.crates || []).find((c) => c.ing.id === wantId);
+                    if (cr && (wantId !== 'raw_patty' || D.burners.some((b) => b.state === 'empty'))) { dest = cr.pos; interact = true; }
+                }
+            }
+            if (dest) {
+                if (!fireB && !raider) ctx.aimAt(V(dest.x, 1.3, dest.z));
+                if (ctx.moveToward(dest.x, dest.z, true, 1.8) && interact) ctx.interact('KeyE');
+            } else {
+                ctx.move(0, 0, false);
+            }
         }
     });
 
@@ -1891,6 +1954,31 @@
                 stats: [['CORSAIR ZEPPELINS SUNK', D.zepsSunk], ['IRON KRAKEN FLAGSHIP', D.bossDefeated ? 'SUNK' : D.bossSpawned ? 'SURVIVED' : 'NOT REACHED'], ['FINAL HULL INTEGRITY', Math.ceil(D.shipHp) + '%']],
                 xp: Math.round(185 + S.score * 0.032 + stars * 155)
             };
+        },
+        qaBot(S, L, ctx) {
+            if (!window.__qaBot) return;
+            const D = S.data, P = ctx.P;
+            if ((D.salvoAllCd || 0) <= 0) ctx.interact('KeyQ');
+            const br = (D.boarders || []).find((b) => b.tgt.alive);
+            const zp = (D.zeppelins || []).find((z) => z.tgt.alive);
+            const tg = br || zp;
+            if (tg) {
+                ctx.aimAt(tg.tgt.basePos.clone().add(V(0, tg === zp ? 1.8 : 1.2, 0)));
+                ctx.ads(false);
+                ctx.fire();
+            } else {
+                ctx.releaseFire();
+            }
+            if (D.shipHp < 65 && D.repairCd <= 0 && D.repairPos) {
+                if (ctx.moveToward(D.repairPos.x, D.repairPos.z, true, 2.2)) ctx.interact('KeyE');
+            } else {
+                const can = (D.cannons || []).find((c) => c.cd <= 0);
+                if (can && D.zeppelins.some((z) => z.tgt.alive)) {
+                    if (ctx.moveToward(can.pos.x, can.pos.z, true, 2.2)) ctx.interact('KeyE');
+                } else {
+                    ctx.move(0, 0, false);
+                }
+            }
         }
     });
 })(window);
