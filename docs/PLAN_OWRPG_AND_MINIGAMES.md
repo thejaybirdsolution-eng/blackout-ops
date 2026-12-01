@@ -103,27 +103,17 @@ The audit scripts currently live in a scratch folder. Make them permanent, so ev
 
 **A1.4 Error isolation per course.** ✅ Done — Guarded `def.preUpdate`, `def.update`, `def.onHit`, `def.onShot`, `def.onExplode`, `def.onKey`, `def.onMelee`, `def.onGo`, `def.extraTargets`, `def.hud`, `S.events`, `S.animate` updaters, and `Target` callbacks via `_guard` / `_guardTarget` (logs once with `[Minigames:<id>]` and disables only the failing callback).
 
-**A1.5 HUD layout system (fixes A-5 to A-8).** Rebuild `#mg-hud` as named layout regions; courses never set absolute positions again:
-- `top-left`: course card (title, then a one-line tagline clamped with an ellipsis; the full description in the hub only).
-- `top-centre`: timer.
-- `top-right`: score.
-- `left-rail`: streak, accuracy and targets (collapsible; hidden on courses that set `hud.hideStats`).
-- `bottom-centre-above-weapon`: course status chips (wrapping into at most two rows, with a max width that never enters the weapon panel's bounding box).
-- `centre-overlay`: countdown and GO! only, shown for at most 0.9 s, never at the same time as a toast.
-- `toast-lane`: one queue under the timer.
-- **Crosshair safe zone:** a CSS variable box nothing may enter. `MinigameCore` measures it at runtime, and `mg_audit` asserts no overlap.
+**A1.5 HUD layout system (fixes A-5 to A-8).** ✅ Done — Rebuilt `#mg-hud` as named layout regions (`top-left`, `top-centre`, `top-right`, `left-rail` with `hideStats`, `bottom-centre-above-weapon`, `right-rail`, `bottom-dialogue`, `centre-overlay`, `toast-lane`) with CSS-variable crosshair safe zone, `lib.hud.chip` / `removeChip` / `safeZone`, `BO.HUD.setText/setHtml/setStyle` gated writes, right-rail Combat Kitchen tickets & Contracts collapsible dossier, Final Fantasy dialogue/compass/map regions, and safe-zone-clamped Orbital Breach pointers (`tools/qa/mg_hud.py`: 63/63 PASS).
 
-Move every Fun mode's ability bar from crosshair height to `bottom-centre-above-weapon`. Move Combat Kitchen's order list to a right-side ticket rail (cards slide in, and the max height is 45% of the viewport). Move Final Fantasy dialogue into a bottom dialogue box. Use the `BO.HUD.setText/setHtml/setStyle` gating from ADR-031 for every per-frame write.
+**A1.6 Countdown and banner choreography.** ✅ Done — Dedicated `#mg-banner` animates in at `t = 0` and out at `t = 1.4 s` before countdown starts; `"GO!"` scales `1.4 → 1.0` and fades `1 → 0` over `0.7 s`; `toast()` queues behind visible banners and countdowns using CSS transform/opacity transitions.
 
-**A1.6 Countdown and banner choreography.** The course banner animates in at t = 0 and out at t = 1.4 s; the countdown starts after it. "GO!" scales from 1.4 to 1.0 with opacity 1 → 0 over 0.7 s. Toasts are suppressed while either is on screen.
-
-**A1.7 Play-space boundaries as data.** Add `def.map.bounds`: a polygon or AABB that `MinigameCore` turns into colliders, plus a soft edge (a vignette plus "RETURN TO THE COURSE" after 1 s outside, and a reset after 4 s). Add `def.map.killY`: falling below it respawns the player at the last safe point and applies the course's fall rule. Fixes A-9 and A-10.
+**A1.7 Play-space boundaries as data.** ✅ Done — Added `def.map.bounds` (AABB/polygon/radius colliders + 1 s `"RETURN TO THE COURSE"` vignette/warning and 4 s safe-spot reset), `def.map.killY` + `def.onFall` (`fun_360_trickshot` intentional falls verified in `mg_bounds.py`), authored bounds across open/flagged courses, and `prevY` floor-tunnel protection in `WorldBuilder.resolveHorizontal` (`tools/qa/mg_bounds.py`: 63/63 PASS).
 
 **A1.8 Results integrity.** ✅ Done — `_computeResult()` clamps accuracy to `[0, 1]`, checks `shotHits <= shots`, `kills <= spawned`, and `bonusKills <= bonusSpawned`, logs `[Minigames:<id>] Results integrity violation`, and `tools/qa/mg_audit.py` fails on `A1.8_results_integrity`.
 
-**A1.9 Spawn-facing check.** At start, if `def.firstLook` is set, ease the view to it over 0.3 s. Otherwise `mg_audit` computes the bearing to the first scheduled target and fails if it is more than 35° off.
+**A1.9 Spawn-facing check.** ✅ Done — `def.firstLook` eases `P.yaw`/`P.pitch` over `0.3 s` on start in `MinigameCore.js` and `tools/qa/mg_audit.py` enforces the `35°` initial-target bearing gate.
 
-**Exit gate:** A-1 to A-8 and A-13 closed for every course; `mg_audit` shows zero crashes and zero results-integrity failures.
+**Exit gate:** ✅ Passed — `mg_hud.py` 63/63 PASS, `mg_bounds.py` 63/63 PASS, `mg_audit` 0 crashes / 0 `TypeError`s / 0 results-integrity failures, all 4 contact sheets visually verified.
 
 ---
 

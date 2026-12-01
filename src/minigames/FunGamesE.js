@@ -1317,19 +1317,19 @@
             }
             if (!P.alive) MG.finish('KITCHEN OVERRUN BY CRITICS & RATS', { color: '#f87171' });
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data;
             const heldName = D.held ? D.held.toUpperCase().replace('_', ' ') : 'EMPTY';
             const ticketHtml = D.tickets.map((tk) => {
                 const needStr = tk.spec.need.map((n) => n === 'cooked_patty' ? '🥩SEARED' : n === 'bun' ? '🍞BUN' : n === 'cheese' ? '🧀CHED' : '🥬GRN').join('+');
-                return `<div class="mgx-chip ${tk.vip ? 'mgx-hot' : ''}" style="border-color:${tk.vip ? '#fde047' : '#f97316'};"><b>${tk.vip ? '👑 VIP 2× ' : ''}${esc(tk.spec.name)}</b> <small>${needStr} (${Math.ceil(tk.timeLeft)}s)</small></div>`;
+                return `<div class="ck-ticket ${tk.vip ? 'vip' : ''}"><b>${tk.vip ? '👑 VIP 2× ' : ''}${esc(tk.spec.name)}</b><small>${needStr} (${Math.ceil(tk.timeLeft)}s)</small></div>`;
             }).join('');
+            if (lib && lib.hud) lib.hud.chip('ck-tickets', `<div class="ck-rail">${ticketHtml}</div>`, { region: 'right' });
             return `<div class="fun-panel">
                 <div class="mgx-chip mgx-hot">HAND <b>${esc(heldName)}</b></div>
                 <div class="mgx-chip">SERVED <b>${D.served}</b></div>
                 ${D.feverT > 0 ? `<div class="mgx-chip mgx-hot">🔥 FEVER <b>${D.feverT.toFixed(1)}s</b></div>` : `<div class="mgx-chip">PESTS SLAIN <b>${S.kills}</b></div>`}
-            </div>
-            <div class="fun-panel" style="margin-top:4px;">${ticketHtml}</div>`;
+            </div>`;
         },
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;

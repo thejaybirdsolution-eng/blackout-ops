@@ -1,9 +1,9 @@
 # Minigame Play-Space Bounds (`mg_bounds.py`)
 
 - **Courses probed:** 63
-- **Passing / Skipped (rail/ride):** 52/63
+- **Passing / Skipped (rail/ride):** 63/63
 - **NEW failures vs baseline:** 0
-- **KNOWN failures (in baseline):** 11
+- **KNOWN failures (in baseline):** 0
 
 | # | Course | Cat | Mode | Max Dist | Radius | Min Y | Fall Dirs | Escape Dirs | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -20,12 +20,12 @@
 | 11 | `beat_drop` | target | walk | 2.17 m | 55 m | 0 | — | — | PASS |
 | 12 | `one_mag` | target | walk | 1.28 m | 55 m | 0 | — | — | PASS |
 | 13 | `outlaw_pursuit` | target | rail | 0 m | 55 m | 0 | — | — | SKIP |
-| 14 | `mansion_raid` | target | walk | 80.25 m | 55 m | 0 | — | 45 | escaped(dirs=[45],maxDist=80.25m>55m) |
+| 14 | `mansion_raid` | target | walk | 56.73 m | 57.3 m | 0 | — | — | PASS |
 | 15 | `sweetheart_shore` | target | walk | 4.16 m | 55 m | 0 | — | — | PASS |
 | 16 | `whack_a_mole` | target | walk | 1.64 m | 55 m | 0 | — | — | PASS |
 | 17 | `quickdraw` | arcade | rideState | 0 m | 55 m | 0 | — | — | SKIP |
-| 18 | `cab_wild_hunt` | arcade | walk | 89.63 m | 55 m | 0 | — | 45 | escaped(dirs=[45],maxDist=89.63m>55m) |
-| 19 | `cab_night_terrors` | arcade | walk | 63.29 m | 55 m | 0 | — | 45 | escaped(dirs=[45],maxDist=63.29m>55m) |
+| 18 | `cab_wild_hunt` | arcade | walk | 5.31 m | 5.9 m | 0 | — | — | PASS |
+| 19 | `cab_night_terrors` | arcade | walk | 4.66 m | 5.9 m | 0 | — | — | PASS |
 | 20 | `ball_brawl` | arcade | rideState | 0 m | 55 m | 0 | — | — | SKIP |
 | 21 | `aim_lab` | arcade | rideState | 0 m | 55 m | 0 | — | — | SKIP |
 | 22 | `contracts` | arcade | rideState | 0 m | 55 m | 12 | — | — | SKIP |
@@ -38,21 +38,21 @@
 | 29 | `fishing_hole` | arcade | walk | 3.69 m | 55 m | 0 | — | — | PASS |
 | 30 | `paint_wars` | arcade | walk | 3.69 m | 55 m | 0 | — | — | PASS |
 | 31 | `safe_cracker` | arcade | walk | 3.69 m | 55 m | 0 | — | — | PASS |
-| 32 | `sr_gauntlet` | speed | walk | 56.88 m | 55 m | 0 | — | 0 | escaped(dirs=[0],maxDist=56.88m>55m) |
-| 33 | `sr_outposts` | speed | walk | 73.66 m | 55 m | 0 | — | 0,45 | escaped(dirs=[0, 45],maxDist=73.66m>55m) |
+| 32 | `sr_gauntlet` | speed | walk | 56.88 m | 161.9 m | 0 | — | — | PASS |
+| 33 | `sr_outposts` | speed | walk | 73.66 m | 154.5 m | 0 | — | — | PASS |
 | 34 | `sr_chase` | speed | rideState | 0 m | 55 m | 0 | — | — | SKIP |
 | 35 | `sr_splitter` | speed | walk | 39.41 m | 55 m | 0 | — | — | PASS |
 | 36 | `sr_skysnipers` | speed | walk | 13.56 m | 25 m | 60 | — | — | PASS |
 | 37 | `sr_last50` | speed | walk | 32.78 m | 55 m | 0 | — | — | PASS |
 | 38 | `sr_freefall` | speed | rideState | 0 m | 55 m | 1000 | — | — | SKIP |
-| 39 | `sr_ninja` | speed | walk | 84.69 m | 55 m | 0 | — | 0,45,90 | escaped(dirs=[0, 45, 90],maxDist=84.69m>55m) |
-| 40 | `sr_hydra_dragon` | speed | walk | 33.48 m | 55 m | 0 | — | — | PASS |
+| 39 | `sr_ninja` | speed | walk | 84.69 m | 223.3 m | 0 | — | — | PASS |
+| 40 | `sr_hydra_dragon` | speed | walk | 32.4 m | 55 m | 0 | — | — | PASS |
 | 41 | `fun_angry_birds` | fun | walk | 4.96 m | 55 m | 0.3 | — | — | PASS |
-| 42 | `fun_master_zombie` | fun | walk | 89.93 m | 55 m | 0 | — | 45,90,135,180,225,270,315 | escaped(dirs=[45, 90, 135, 180, 225, 270, 315],maxDist=89.93m>55m) |
+| 42 | `fun_master_zombie` | fun | walk | 67.43 m | 68 m | 0 | — | — | PASS |
 | 43 | `fun_snowboarding` | fun | rideState | 0 m | 55 m | 0 | — | — | SKIP |
-| 44 | `fun_360_trickshot` | fun | walk | 23.68 m | 85 m | 0.77 | 0,45,315 | — | fell(dirs=[0, 45, 315],minY=0.77) |
-| 45 | `fun_mario_fps` | fun | walk | 52.11 m | 55 m | 0 | — | — | PASS |
-| 46 | `fun_final_fantasy` | fun | walk | 109.06 m | 55 m | 0 | — | 0,45,135,180,225,315 | escaped(dirs=[0, 45, 135, 180, 225, 315],maxDist=109.06m>55m) |
+| 44 | `fun_360_trickshot` | fun | walk | 23.68 m | 94 m | 0.77 | — | — | PASS |
+| 45 | `fun_mario_fps` | fun | walk | 115.13 m | 160.4 m | 0 | — | — | PASS |
+| 46 | `fun_final_fantasy` | fun | walk | 109.06 m | 141.7 m | 0 | — | — | PASS |
 | 47 | `fun_inspection` | fun | walk | 35.9 m | 55 m | 0 | — | — | PASS |
 | 48 | `fun_prophunt` | fun | walk | 42.07 m | 55 m | 0 | — | — | PASS |
 | 49 | `fun_kaiju` | fun | rideState | 0 m | 55 m | 14 | — | — | SKIP |
@@ -64,9 +64,9 @@
 | 55 | `fun_ghost_hunters` | fun | walk | 38.58 m | 40.3 m | 0 | — | — | PASS |
 | 56 | `fun_colosseum` | fun | walk | 39.48 m | 55 m | 0 | — | — | PASS |
 | 57 | `fun_orbital_breach` | fun | rideState | 0 m | 40 m | 0.25 | — | — | SKIP |
-| 58 | `fun_abyssal_mech` | fun | walk | 89.02 m | 56.9 m | 0 | — | 0 | escaped(dirs=[0],maxDist=89.02m>56.9m) |
+| 58 | `fun_abyssal_mech` | fun | walk | 53.37 m | 53.9 m | 0 | — | — | PASS |
 | 59 | `fun_dino_safari` | fun | walk | 50.11 m | 51.8 m | 0 | — | — | PASS |
-| 60 | `fun_castle_siege` | fun | walk | 17.08 m | 73.1 m | 2.37 | 0,45 | — | fell(dirs=[0, 45],minY=2.37) |
+| 60 | `fun_castle_siege` | fun | walk | 17.27 m | 24.2 m | 6 | — | — | PASS |
 | 61 | `fun_hoverbike_highway` | fun | walk | 12.41 m | 55 m | 0 | — | — | PASS |
 | 62 | `fun_pinball_arena` | fun | walk | 54.74 m | 61.9 m | 0 | — | — | PASS |
 | 63 | `boss_rush` | boss | walk | 50.58 m | 55 m | 0 | — | — | PASS |

@@ -630,7 +630,8 @@
             map: {
                 atmosphere: { skyTop: 0x05010f, skyBottom: 0x0b0620, fogColor: 0x0b0620, fogDensity: 0.02, sunColor: 0xc4b5fd, sunIntensity: 0.3, sunPos: [0, 50, 10], hemiSky: 0xa78bfa, hemiGround: 0x1e1b4b, hemiIntensity: 1.0 },
                 boxes: [B(0, -0.5, -4, 30, 1, 30, 'concrete')],
-                spawn: { x: 0, y: 0, z: 0.9, yaw: 0 }
+                spawn: { x: 0, y: 0, z: 0.9, yaw: 0 },
+                bounds: cfg.freeMove ? { minX: -5.0, maxX: 5.0, minZ: -0.4, maxZ: 4.0 } : undefined
             },
             countdown: 3,
             build(S) {

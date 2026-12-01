@@ -99,17 +99,25 @@ PROBE_BOUNDS_JS = r"""(cfg) => {
 
             let maxDist = 0;
             let minY = sp.y;
+            let fellBelowKill = false;
+            const allowIntentionalFall = !!(def.map && def.map.allowIntentionalFall && typeof def.map.killY === 'number');
+            const fallsBefore = (MG.session && MG.session.falls) || 0;
             for (let i = 0; i < steps; i++) {
                 try { app._simulate(dt); } catch (e) { break; }
                 const dist = Math.hypot(P.pos.x - sp.x, P.pos.z - sp.z);
                 if (dist > maxDist) maxDist = dist;
                 if (P.pos.y < minY) minY = P.pos.y;
+                if (allowIntentionalFall && P.pos.y < def.map.killY) fellBelowKill = true;
                 if (MG.state === 'results') break;
             }
             P.keys['KeyW'] = false;
             P.keys['ShiftLeft'] = false;
 
-            const fell = minY < sp.y - 3.0;
+            const fallsDelta = ((MG.session && MG.session.falls) || 0) - fallsBefore;
+            const respawnedCleanly = allowIntentionalFall && fallsDelta > 0 && P.pos.y >= def.map.killY + 2.0;
+            const fell = allowIntentionalFall
+                ? (fellBelowKill && !respawnedCleanly) || (minY < sp.y - 3.0 && fallsDelta === 0)
+                : (minY < sp.y - 3.0);
             const escaped = maxDist > playRadius;
             if (fell) fallDirs.push(deg);
             if (escaped) escapeDirs.push(deg);

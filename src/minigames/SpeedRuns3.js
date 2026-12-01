@@ -96,7 +96,8 @@
             atmosphere: { skyTop: 0x020617, skyBottom: 0x1e1b4b, fogColor: 0x0f172a, fogDensity: 0.0075, sunColor: 0xc7d2fe, sunIntensity: 0.58, sunPos: [-40, 60, -60], hemiSky: 0x818cf8, hemiGround: 0x111827, hemiIntensity: 0.92, moon: true },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -90, 170, 1, 240, 'grass')],
-            spawn: { x: 0, y: 0, z: 16, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 16, yaw: 0 },
+            bounds: { minX: -71.5, maxX: 71.5, minZ: -195.5, maxZ: 19.5 }
         },
         build(S) {
             K.groundPlane(S, 240, 0x14261c, 0.002);
