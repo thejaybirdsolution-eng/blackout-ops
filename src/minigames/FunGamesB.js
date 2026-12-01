@@ -96,7 +96,17 @@
         map: {
             atmosphere: { skyTop: 0x0b1224, skyBottom: 0xd9561a, fogColor: 0x3b180a, fogDensity: 0.0042, sunColor: 0xfdba74, sunIntensity: 1.6, sunPos: [-40, 28, -40], hemiSky: 0xfdba74, hemiGround: 0x1e293b, hemiIntensity: 0.92 },
             boxes: [B(0, -0.5, -16, 130, 1, 130, 'asphalt'), B(0, TOWER_H * 0.5, 0, 5.6, TOWER_H, 5.6, 'soviet_concrete')],
-            spawn: { x: 0, y: TOWER_H + 0.15, z: 0.6, yaw: 0 }
+            spawn: { x: 0, y: TOWER_H + 0.15, z: 0.6, yaw: 0 },
+            bounds: { minX: -58, maxX: 58, minZ: -74, maxZ: 42 },
+            killY: 0.4,
+            allowIntentionalFall: true
+        },
+        onFall(S) {
+            S.data.attempts++;
+            SFX.buzzer();
+            MG.flashScreen('rgba(239,68,68,0.3)');
+            MG.toast('MISSED — RESPAWNED BACK AT PAD!', '#fca5a5');
+            this._respawnTop(S);
         },
         build(S) {
             const CS = BO.CourseScenery;
@@ -407,6 +417,7 @@
 
             if (D.jumped && (P.pos.y <= 0.45 || (P.onGround && P.pos.y < height - 1))) {
                 D.attempts++;
+                S.falls = (S.falls || 0) + 1;
                 SFX.buzzer();
                 MG.flashScreen('rgba(239,68,68,0.3)');
                 MG.toast('MISSED — RESPAWNED BACK AT PAD!', '#fca5a5');
@@ -523,7 +534,7 @@
             const D = S.data, reqDeg = D.sb ? D.sb.spinReq : 360;
             const deg = Math.min(Math.max(1, reqDeg), Math.round(Math.abs(D.spinAccum) * 180 / Math.PI));
             const spinFrac = D.armedT > 0 ? 1 : (reqDeg <= 0 ? 1 : Math.min(1, deg / reqDeg));
-            const dash = (138.2 * (1 - spinFrac)).toFixed(1);
+            const spinDeg = (spinFrac * 360).toFixed(1);
             const scopeLeft = Math.max(0, 1.0 - (S.data._scopeT || 0));
             const padName = BO.FlightCircuit.pad(D).name.toUpperCase();
             const mapName = (TRICK_MAPS[D.mapId]?.label || 'Foundry Tower').toUpperCase();
@@ -537,7 +548,7 @@
                         ? `<b style="color:#4ade80">ARMED • FIRE ${D.sb && D.sb.unlimitedWindow ? '∞' : D.armedT.toFixed(2) + 's'}!</b>`
                         : `SPIN <b>${deg}° / ${reqDeg}°</b>`;
             const killcamFX = D.killcamT > 0 ? `<div style="position:fixed;inset:0;pointer-events:none;border-top:26px solid rgba(0,0,0,0.82);border-bottom:26px solid rgba(0,0,0,0.82);box-shadow:inset 0 0 90px rgba(250,204,21,0.22);z-index:18;"></div>` : '';
-            const spinRing = `<svg viewBox="0 0 52 52" style="width:40px;height:40px;flex-shrink:0;transform:rotate(-90deg)"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="5"/><circle cx="26" cy="26" r="22" fill="none" stroke="${D.armedT > 0 ? '#4ade80' : '#f59e0b'}" stroke-width="5" stroke-dasharray="138.2" stroke-dashoffset="${dash}" stroke-linecap="round"/></svg>`;
+            const spinRing = `<div style="width:38px;height:38px;flex-shrink:0;border-radius:50%;background:radial-gradient(closest-side,#0b1322 68%,transparent 70%),conic-gradient(${D.armedT > 0 ? '#4ade80' : '#f59e0b'} ${spinDeg}deg,rgba(148,163,184,0.25) 0);"></div>`;
             const sbNote = D.isSandbox ? `<span><b>[TAB/B]</b> SANDBOX • <b>[P]</b> PLACE • <b>[R]</b> RESET • <b>[F]</b> SLOW-MO ${D.sb.slowMoAir ? '<b style="color:#38bdf8">ON</b>' : 'OFF'}</span>` : `<span>SCOPE <b>${scopeLeft.toFixed(2)}s</b></span><span>FALLS <b>${D.attempts}</b></span>`;
             return `${killcamFX}<div class="course-console flight-console" style="gap:10px 14px;">${spinRing}<div><div style="display:flex;gap:12px;align-items:center;"><strong>${mapName} • ${D.isSandbox ? 'SANDBOX' : FLIGHTS[Math.min(D.round, 5) - 1].name + ' (' + Math.min(D.round, D.totalRounds) + '/' + D.totalRounds + ')'}</strong><span>${status}</span>${sbNote}</div>${D.armedT > 0 ? `<div class="fun-bar" style="margin-top:4px;height:5px;"><i style="width:${winPct}%;background:linear-gradient(90deg,#4ade80,#fde047)"></i></div>` : ''}</div></div>`;
         },
@@ -675,7 +686,8 @@
             atmosphere: { skyTop: 0x5c94fc, skyBottom: 0x93c5fd, fogColor: 0x93c5fd, fogDensity: 0.0036, sunColor: 0xfffbeb, sunIntensity: 1.75, sunPos: [20, 60, 20], hemiSky: 0xe0f2fe, hemiGround: 0x15803d, hemiIntensity: 0.95 },
             skybox: 'skybox-day.png',
             boxes: [],
-            spawn: { x: 0, y: 0.1, z: 0, yaw: 0 }
+            spawn: { x: 0, y: 0.1, z: 0, yaw: 0 },
+            bounds: { minX: -12, maxX: 12, minZ: -160, maxZ: 14 }
         },
         build(S) {
             S.data.ringsTaken = 0; S.data.recoveries = 0; S.data.beaconsLit = 0;
@@ -709,6 +721,7 @@
             S.data.stageObjs = [];
             S.clearTargets();
             BO.World.colliders = [];
+            MG.lib?.hud?.reapplyBounds?.();
             S.data.qBlocks = []; S.data.pipes = []; S.data.goombas = []; S.data.piranhas = [];
             S.data.coinMeshes = []; S.data.firebars = []; S.data.pits = []; S.data.movers = [];
         },

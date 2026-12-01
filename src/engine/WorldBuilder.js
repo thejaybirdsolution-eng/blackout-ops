@@ -3140,8 +3140,8 @@
             return false;
         }
 
-        resolveHorizontal(pos, radius, height, isPlayer = false) {
-            const footStep = pos.y + 0.45;
+        resolveHorizontal(pos, radius, height, isPlayer = false, prevY = pos.y) {
+            const footStep = Math.max(pos.y, prevY) + 0.45;
             const topY = pos.y + height - 0.05;
             // Sealed spaces (dungeons, the arena) are built far beyond the map edge and reached only by teleport.
             const offMap = this.large && (Math.abs(pos.x) > this.terrain.maxX + 200 || Math.abs(pos.z) > this.terrain.maxZ + 200);

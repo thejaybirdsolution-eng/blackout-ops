@@ -697,7 +697,9 @@
             if (D.wrathStacks > 0) buffs.push(`<span style="color:#fca5a5;margin-left:6px">⚔+${D.wrathStacks * 15}%</span>`);
             if (D.ironhideStacks > 0) buffs.push(`<span style="color:#7dd3fc;margin-left:6px">🛡+${D.ironhideStacks * 25}</span>`);
             if (D.fleetfootStacks > 0) buffs.push(`<span style="color:#fde047;margin-left:6px">⚡+${D.fleetfootStacks * 10}%</span>`);
-            let html = `<div class="br-heals"><span>MAX HEALS</span><div class="br-pips">${pips}</div>${buffs.join('')}</div>`;
+            const healsHtml = `<div class="br-heals"><span>MAX HEALS</span><div class="br-pips">${pips}</div>${buffs.join('')}</div>`;
+            if (lib && lib.hud) lib.hud.chip('br-heals', healsHtml, { region: 'right' });
+            let html = '';
             const z = D.boss;
             if (z && (D.phase === 'fight' || D.phase === 'intro' || D.phase === 'victory')) {
                 const frac = clamp01(z.hp / z.maxHp);

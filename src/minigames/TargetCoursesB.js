@@ -422,17 +422,15 @@
                     + 'background:radial-gradient(circle at 50% 50%, rgba(16,185,129,0.06) 42%, rgba(2,24,18,0.68) 100%),'
                     + 'repeating-linear-gradient(0deg, rgba(52,211,153,0.05) 0px, rgba(52,211,153,0.05) 1px, transparent 1px, transparent 3px);'
                     + 'mix-blend-mode:screen;box-shadow:inset 0 0 90px rgba(6,78,59,0.85);';
-                const tag = document.createElement('div');
-                tag.textContent = 'FLIR THERMAL • WHOT [Q]';
-                tag.style.cssText = 'position:absolute;top:76px;left:50%;transform:translateX(-50%);padding:3px 10px;'
-                    + 'border:1px solid rgba(52,211,153,0.65);background:rgba(2,44,34,0.72);color:#6ee7b7;'
-                    + 'font:800 11px monospace;letter-spacing:2px;border-radius:4px;';
-                el.appendChild(tag);
                 document.body.appendChild(el);
             }
             el.style.display = 'block';
-        } else if (el) {
-            el.style.display = 'none';
+            if (MG && MG.lib && MG.lib.hud) {
+                MG.lib.hud.chip('heli-flir', '<div class="mgx-chip mgx-hot" style="border-color:rgba(52,211,153,0.65);color:#6ee7b7;">FLIR THERMAL • WHOT [Q]</div>', { region: 'right' });
+            }
+        } else {
+            if (el) el.style.display = 'none';
+            if (MG && MG.lib && MG.lib.hud) MG.lib.hud.removeChip('heli-flir');
         }
     }
 

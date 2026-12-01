@@ -748,8 +748,18 @@
             this.hubOpts = { weapon: 'standard', difficulty: 'veteran', variant: 'gauntlet' };
             this.lib = {
                 B, BMM, Ease, SFX, mulberry32, signTex, canvasTex, std, basic, HIDDEN_MAT, Target, clamp01, TAU, esc,
-                loadTex, pbrMat, loadSkyboxTex, applySkybox, loadGLB, placeGLB, placeGLBInstanced
+                loadTex, pbrMat, loadSkyboxTex, applySkybox, loadGLB, placeGLB, placeGLBInstanced,
+                hud: {
+                    chip: (id, html, opts) => this.setHudChip(id, html, opts),
+                    removeChip: (id) => this.removeHudChip(id),
+                    clearChips: (region) => this.clearHudChips(region),
+                    safeZone: () => this.getSafeZone(),
+                    reapplyBounds: () => this._applyMapBounds(this.session, this.def)
+                }
             };
+            this._chips = new Map();
+            this._toastQueue = [];
+            this._bannerT = 0;
         }
 
         register(def) {
@@ -850,6 +860,7 @@
 
             const S = new Session(this, def, scene, this.opts);
             this.session = S;
+            this._buildHud();
             BO.MinigameFeel?.onStart(def);
             if (def.build) def.build(S, this.lib);
             if (def.schedule) {
@@ -858,6 +869,11 @@
             }
             if (def.rail) BO.Player.rideState = { kind: 'minigame', pos: BO.Player.pos.clone(), roll: 0, pitch: 0, eye: def.eyeHeight || 1.6 };
             if (def.start) def.start(S, this.lib);
+            this._applyMapBounds(S, def);
+            S._lastSafePos = BO.Player.pos.clone();
+            S._oobTimer = 0;
+            S.falls = S.falls || 0;
+            this._initFirstLook(S, def);
             // Bullets ray-test against world matrices; make sure freshly built props are placed before frame one.
             scene.updateMatrixWorld(true);
 
@@ -867,16 +883,16 @@
                 || !!(S.data && S.data.noCountdown);
             this._lastBeep = 4;
             this.finishTimer = 0;
-            this._buildHud();
+            this._toastQueue = [];
             if (def.customMusic) { if (BO.Sound.stopMusic) BO.Sound.stopMusic(); }
             else BO.Sound.startMusic('zombies');
-            BO.Events.emit('hud:banner', { title: def.name.toUpperCase(), sub: def.tagline || '', color: def.accent || '#f5a623' });
+            this._showBanner(def.name.toUpperCase(), def.tagline || '', def.accent || '#f5a623');
             if (skipCd || (def.countdown !== undefined && def.countdown <= 0)) {
                 this.state = 'running';
                 this.countdown = 0;
-                this._showCountdown('GO!');
+                this._showGo();
                 SFX.beep(true);
-                if (def.onGo) def.onGo(S, this.lib);
+                if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
             } else {
                 this.state = 'countdown';
                 this.countdown = def.countdown ?? 3.0;
@@ -1150,24 +1166,29 @@
 
             if (this.pendingShot) this._resolvePendingShot();
 
+            this._updateFirstLook(S, P, dt);
+            this._updateBounds(S, def, P, dt);
+
             if (this.state === 'countdown') {
-                this.countdown -= dt;
-                const n = Math.ceil(this.countdown);
-                if (n !== this._lastBeep && n >= 0) {
-                    this._lastBeep = n;
-                    if (n > 0) {
-                        SFX.beep(false);
-                        this._showCountdown(String(n));
-                        if (n >= 1 && n <= 3 && BO.Assets) BO.Assets.playClip(`audio/voice/Voiceover Pack (Kenney)/Male/${n}.ogg`, { volume: 0.78 });
-                    } else {
-                        SFX.beep(true);
-                        this._showCountdown('GO!');
-                        if (BO.Assets) BO.Assets.playClip('audio/voice/Voiceover Pack (Kenney)/Male/go.ogg', { volume: 0.84 });
+                if (this._bannerT <= 0) {
+                    this.countdown -= dt;
+                    const n = Math.ceil(this.countdown);
+                    if (n !== this._lastBeep && n >= 0) {
+                        this._lastBeep = n;
+                        if (n > 0) {
+                            SFX.beep(false);
+                            this._showCountdown(String(n));
+                            if (n >= 1 && n <= 3 && BO.Assets) BO.Assets.playClip(`audio/voice/Voiceover Pack (Kenney)/Male/${n}.ogg`, { volume: 0.78 });
+                        } else {
+                            SFX.beep(true);
+                            this._showGo();
+                            if (BO.Assets) BO.Assets.playClip('audio/voice/Voiceover Pack (Kenney)/Male/go.ogg', { volume: 0.84 });
+                        }
                     }
-                }
-                if (this.countdown <= 0) {
-                    this.state = 'running';
-                    if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
+                    if (this.countdown <= 0) {
+                        this.state = 'running';
+                        if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
+                    }
                 }
             } else if (this.state === 'running') {
                 S.t += dt;
@@ -1247,24 +1268,31 @@
                 document.getElementById('hud-layer').appendChild(el);
             }
             const def = this.def;
-            el.className = 'mg-hud mg-cat-' + def.cat;
+            const hideStats = !!(def.hideStats || (def.hud && def.hud.hideStats) || (def.hudOpts && def.hudOpts.hideStats));
+            el.className = 'mg-hud mg-cat-' + def.cat + (hideStats ? ' mg-hide-stats' : '');
             el.style.setProperty('--mg-accent', def.accent || '#f5a623');
             el.innerHTML = `
                 <div class="mg-top">
-                    <div class="mg-course"><span class="mg-ico">${def.icon || '🎯'}</span><div><b>${esc(def.name)}</b><small>${esc(def.hudSub || def.tagline || '')}</small></div></div>
-                    <div class="mg-clock"><div class="mg-clock-val" id="mg-clock">--</div><div class="mg-clock-bar"><i id="mg-clock-fill"></i></div></div>
-                    <div class="mg-scorebox"><small id="mg-score-lbl">SCORE</small><div id="mg-score">0</div></div>
+                    <div class="mg-course mg-region-top-left"><span class="mg-ico">${def.icon || '🎯'}</span><div><b>${esc(def.name)}</b><small>${esc(def.hudSub || def.tagline || '')}</small></div></div>
+                    <div class="mg-clock mg-region-top-centre"><div class="mg-clock-val" id="mg-clock">--</div><div class="mg-clock-bar"><i id="mg-clock-fill"></i></div></div>
+                    <div class="mg-scorebox mg-region-top-right"><small id="mg-score-lbl">SCORE</small><div id="mg-score">0</div></div>
                 </div>
-                <div class="mg-side">
+                <div class="mg-side mg-region-left-rail">
                     <div class="mg-combo" id="mg-combo"><div class="mg-combo-mult" id="mg-combo-mult">x1</div><div class="mg-combo-sub"><span id="mg-combo-n">0</span> STREAK</div><div class="mg-combo-bar"><i id="mg-combo-fill"></i></div></div>
                     <div class="mg-stat-row"><span>ACCURACY</span><b id="mg-acc">—</b></div>
                     <div class="mg-stat-row"><span>TARGETS</span><b id="mg-tg">0</b></div>
                     <div class="mg-stat-row" id="mg-intensity-row"><span>INTENSITY</span><div class="mg-intensity"><i id="mg-intensity"></i></div></div>
+                    <div class="mg-region-left-extra" id="mg-left-extra"></div>
                 </div>
-                <div class="mg-extra" id="mg-extra"></div>
+                <div class="mg-region-right-rail" id="mg-right-rail"></div>
+                <div class="mg-extra mg-region-bottom-chips" id="mg-extra"><div class="mg-extra-legacy" id="mg-extra-legacy"></div><div class="mg-extra-chips" id="mg-extra-chips"></div></div>
+                <div class="mg-region-bottom-dialogue hidden" id="mg-dialogue"></div>
+                <div class="mg-region-banner hidden" id="mg-banner"><b id="mg-banner-title"></b><small id="mg-banner-sub"></small></div>
                 <img class="mg-reticle hidden" id="mg-reticle" alt="">
-                <div class="mg-count hidden" id="mg-count"></div>
-                <div class="mg-toast hidden" id="mg-toast"></div>
+                <div class="mg-count mg-region-centre hidden" id="mg-count"></div>
+                <div class="mg-toast mg-region-toast-lane hidden" id="mg-toast"></div>
+                <div class="mg-bounds-vig" id="mg-bounds-vig"></div>
+                <div class="mg-bounds-warn hidden" id="mg-bounds-warn">RETURN TO THE COURSE</div>
                 <div class="mg-flash" id="mg-flash"></div>
                 <div class="mg-popups" id="mg-popups"></div>`;
             const retPath = def.reticle || (
@@ -1286,19 +1314,25 @@
                 document.body.classList.remove('mg-custom-reticle');
             }
             el.classList.remove('hidden');
+            this._chips.clear();
             this.hud = {
                 root: el,
                 clock: el.querySelector('#mg-clock'), clockFill: el.querySelector('#mg-clock-fill'),
                 score: el.querySelector('#mg-score'), scoreLbl: el.querySelector('#mg-score-lbl'),
                 combo: el.querySelector('#mg-combo'), comboMult: el.querySelector('#mg-combo-mult'), comboN: el.querySelector('#mg-combo-n'), comboFill: el.querySelector('#mg-combo-fill'),
                 acc: el.querySelector('#mg-acc'), tg: el.querySelector('#mg-tg'), intensity: el.querySelector('#mg-intensity'),
-                extra: el.querySelector('#mg-extra'), reticle: retEl, hasReticle: !!retPath,
+                extra: el.querySelector('#mg-extra'), extraLegacy: el.querySelector('#mg-extra-legacy'), extraChips: el.querySelector('#mg-extra-chips'),
+                rightRail: el.querySelector('#mg-right-rail'), leftExtra: el.querySelector('#mg-left-extra'), dialogue: el.querySelector('#mg-dialogue'),
+                banner: el.querySelector('#mg-banner'), bannerTitle: el.querySelector('#mg-banner-title'), bannerSub: el.querySelector('#mg-banner-sub'),
+                boundsVig: el.querySelector('#mg-bounds-vig'), boundsWarn: el.querySelector('#mg-bounds-warn'),
+                reticle: retEl, hasReticle: !!retPath,
                 count: el.querySelector('#mg-count'), toast: el.querySelector('#mg-toast'),
                 flash: el.querySelector('#mg-flash'), popups: el.querySelector('#mg-popups')
             };
             this.popups = [];
             this._toastT = 0;
             this._countT = 0;
+            this._bannerT = 0;
             document.body.classList.add('mg-playing');
             if (def.cat === 'boss') this.hud.scoreLbl.textContent = 'BOSSES';
             if (def.resultTargets === false) {
@@ -1311,8 +1345,78 @@
             const el = document.getElementById('mg-hud');
             if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
             document.body.classList.remove('mg-playing', 'mg-custom-reticle');
+            this._chips.clear();
+            this._toastQueue = [];
+            this._bannerT = 0;
             this.hud = null;
             this.popups = [];
+        }
+
+        _regionEl(region) {
+            if (!this.hud) return null;
+            if (region === 'right') return this.hud.rightRail;
+            if (region === 'dialogue') return this.hud.dialogue;
+            if (region === 'left') return this.hud.leftExtra;
+            return this.hud.extraChips;
+        }
+
+        /** Create or update a chip element inside a named HUD region using gated HTML writes. */
+        setHudChip(id, html, opts = {}) {
+            if (!this.hud || !id) return null;
+            const region = opts.region || 'chips';
+            const container = this._regionEl(region);
+            if (!container) return null;
+            let entry = this._chips.get(id);
+            if (!entry || entry.region !== region || entry.el.parentElement !== container) {
+                if (entry && entry.el) entry.el.remove();
+                const node = document.createElement('div');
+                node.dataset.chipId = id;
+                container.appendChild(node);
+                entry = { el: node, region };
+                this._chips.set(id, entry);
+            }
+            const cls = opts.className || '';
+            if (entry.el.className !== cls) entry.el.className = cls;
+            if (opts.order !== undefined && entry.el.style.order !== String(opts.order)) entry.el.style.order = String(opts.order);
+            if (region === 'dialogue') container.classList.remove('hidden');
+            if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(entry.el, html || '');
+            else if (entry.el.innerHTML !== (html || '')) entry.el.innerHTML = html || '';
+            return entry.el;
+        }
+
+        removeHudChip(id) {
+            const entry = this._chips.get(id);
+            if (!entry) return;
+            const container = this._regionEl(entry.region);
+            if (entry.el) entry.el.remove();
+            this._chips.delete(id);
+            if (entry.region === 'dialogue' && container && container.children.length === 0) container.classList.add('hidden');
+        }
+
+        clearHudChips(region) {
+            for (const [id, entry] of [...this._chips.entries()]) {
+                if (!region || entry.region === region) this.removeHudChip(id);
+            }
+        }
+
+        /** Measure the CSS-variable central crosshair safe zone in viewport pixels. */
+        getSafeZone() {
+            const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+            const cs = this.hud && this.hud.root ? getComputedStyle(this.hud.root) : null;
+            const parsePct = (val, total, fb) => {
+                if (!val) return fb;
+                const s = val.trim();
+                const n = parseFloat(s);
+                if (!Number.isFinite(n)) return fb;
+                if (s.endsWith('vw')) return (n / 100) * vw;
+                if (s.endsWith('vh')) return (n / 100) * vh;
+                return n;
+            };
+            const left = cs ? parsePct(cs.getPropertyValue('--mg-safe-left'), vw, vw * 0.35) : vw * 0.35;
+            const top = cs ? parsePct(cs.getPropertyValue('--mg-safe-top'), vh, vh * 0.35) : vh * 0.35;
+            const width = cs ? parsePct(cs.getPropertyValue('--mg-safe-width'), vw, vw * 0.30) : vw * 0.30;
+            const height = cs ? parsePct(cs.getPropertyValue('--mg-safe-height'), vh, vh * 0.30) : vh * 0.30;
+            return { left, top, right: left + width, bottom: top + height, width, height };
         }
 
         _updateHud(dt) {
@@ -1320,6 +1424,11 @@
             const S = this.session;
             if (!h || !S) return;
             const def = this.def;
+            const H = BO.HUD;
+            const setText = H && H.setText ? (el, v) => H.setText(el, v) : (el, v) => { const s = String(v); if (el && el.textContent !== s) el.textContent = s; };
+            const setHtml = H && H.setHtml ? (el, v) => H.setHtml(el, v) : (el, v) => { if (el && el._mgHtml !== v) { el._mgHtml = v; el.innerHTML = v; } };
+            const setStyle = H && H.setStyle ? (el, p, v) => H.setStyle(el, p, v) : (el, p, v) => { if (el && el.style[p] !== v) el.style[p] = v; };
+
             if (h.reticle && h.hasReticle) {
                 const P = BO.Player;
                 const w = P && P.activeWeapon;
@@ -1330,34 +1439,78 @@
                     const spd = Math.hypot(P.vel.x, P.vel.z);
                     const spread = (w && w.stats ? w.stats.hipSpread * 8 : 0) + spd * 0.04 + (P.recoilPitch || 0) * 1.6;
                     const sc = Math.min(1.65, 1.0 + spread * 0.25);
-                    h.reticle.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(2)})`;
+                    setStyle(h.reticle, 'transform', `translate(-50%, -50%) scale(${sc.toFixed(2)})`);
                 }
             }
             if (S.duration) {
-                const rem = this.state === 'countdown' ? S.duration : Math.max(0, S.duration - S.t);
-                h.clock.textContent = rem.toFixed(rem < 10 ? 1 : 0);
+                const rem = (this.state === 'countdown' || this.state === 'banner') ? S.duration : Math.max(0, S.duration - S.t);
+                setText(h.clock, rem.toFixed(rem < 10 ? 1 : 0));
                 h.clock.classList.toggle('mg-clock-low', rem < 10 && this.state === 'running');
-                h.clockFill.style.width = (rem / S.duration * 100).toFixed(1) + '%';
+                setStyle(h.clockFill, 'width', (rem / S.duration * 100).toFixed(1) + '%');
             } else {
-                h.clock.textContent = BO.Math.formatTime(S.t);
-                h.clockFill.style.width = '100%';
+                setText(h.clock, BO.Math.formatTime(S.t));
+                setStyle(h.clockFill, 'width', '100%');
             }
-            h.score.textContent = def.scoreText ? def.scoreText(S) : Math.round(S.displayScore).toLocaleString();
+            setText(h.score, def.scoreText ? def.scoreText(S) : Math.round(S.displayScore).toLocaleString());
             const mult = S.comboMult;
-            h.comboMult.textContent = 'x' + mult.toFixed(1).replace('.0', '');
-            h.comboN.textContent = S.combo;
-            h.comboFill.style.width = (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%';
-            h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
-            h.acc.textContent = S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—';
-            h.tg.textContent = def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned;
-            h.intensity.style.width = (S.k * 100).toFixed(0) + '%';
+            setText(h.comboMult, 'x' + mult.toFixed(1).replace('.0', ''));
+            setText(h.comboN, S.combo);
+            setStyle(h.comboFill, 'width', (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%');
+            if (h.combo.dataset.tier !== String(Math.min(6, Math.floor(S.combo / 5)))) {
+                h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
+            }
+            setText(h.acc, S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—');
+            setText(h.tg, def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned);
+            setStyle(h.intensity, 'width', (S.k * 100).toFixed(0) + '%');
             if (def.hud) {
                 const html = this._guard('hud', def.hud, def, S, this.lib, this.state);
                 const safeHtml = html === _GUARD_FAIL ? '' : (html || '');
-                if (safeHtml !== h._lastExtra) { h.extra.innerHTML = safeHtml; h._lastExtra = safeHtml; }
+                setHtml(h.extraLegacy, safeHtml);
             }
-            if (this._toastT > 0) { this._toastT -= dt; if (this._toastT <= 0) h.toast.classList.add('hidden'); }
-            if (this._countT > 0) { this._countT -= dt; if (this._countT <= 0) h.count.classList.add('hidden'); }
+            if (this._bannerT > 0) {
+                this._bannerT -= dt;
+                if (this._bannerT <= 0.28 && h.banner && !h.banner.classList.contains('mg-banner-out')) {
+                    h.banner.classList.remove('mg-banner-in');
+                    h.banner.classList.add('mg-banner-out');
+                }
+                if (this._bannerT <= 0 && h.banner) {
+                    h.banner.classList.add('hidden');
+                    h.banner.classList.remove('mg-banner-in', 'mg-banner-out');
+                }
+            }
+            if (this._countT > 0) {
+                this._countT -= dt;
+                if (this._countT <= 0) {
+                    h.count.classList.add('hidden');
+                    h.count.classList.remove('mg-count-go');
+                }
+            }
+            if (this._toastT > 0) {
+                this._toastT -= dt;
+                if (this._toastT <= 0) h.toast.classList.add('hidden');
+            }
+            if (this._toastT <= 0 && this._toastQueue.length > 0 && !this._isToastSuppressed()) {
+                const next = this._toastQueue.shift();
+                this._displayToast(next.text, next.color);
+            }
+        }
+
+        _isToastSuppressed() {
+            return this._bannerT > 0 || this.state === 'banner' || this.state === 'countdown' || this._countT > 0;
+        }
+
+        _showBanner(title, sub, color) {
+            if (!this.hud || !this.hud.banner) return;
+            const b = this.hud.banner;
+            if (this.hud.bannerTitle) {
+                this.hud.bannerTitle.textContent = title || '';
+                this.hud.bannerTitle.style.color = color || '';
+            }
+            if (this.hud.bannerSub) this.hud.bannerSub.textContent = sub || '';
+            b.classList.remove('hidden', 'mg-banner-out', 'mg-banner-in');
+            void b.offsetWidth;
+            b.classList.add('mg-banner-in');
+            this._bannerT = 1.4;
         }
 
         _showCountdown(text, color, hold) {
@@ -1365,13 +1518,24 @@
             const c = this.hud.count;
             c.textContent = text;
             c.style.color = color || '';
-            c.classList.remove('hidden', 'mg-pulse');
+            c.classList.remove('hidden', 'mg-pulse', 'mg-count-go');
             void c.offsetWidth;
             c.classList.add('mg-pulse');
             this._countT = hold ? 99 : 0.9;
         }
 
-        toast(text, color) {
+        _showGo() {
+            if (!this.hud) return;
+            const c = this.hud.count;
+            c.textContent = 'GO!';
+            c.style.color = '';
+            c.classList.remove('hidden', 'mg-pulse', 'mg-count-go');
+            void c.offsetWidth;
+            c.classList.add('mg-count-go');
+            this._countT = 0.7;
+        }
+
+        _displayToast(text, color) {
             if (!this.hud) return;
             const t = this.hud.toast;
             t.textContent = text;
@@ -1380,6 +1544,163 @@
             void t.offsetWidth;
             t.classList.add('mg-pulse');
             this._toastT = 1.6;
+        }
+
+        toast(text, color) {
+            if (!this.hud || !text) return;
+            if (this._isToastSuppressed()) {
+                const last = this._toastQueue[this._toastQueue.length - 1];
+                if (!last || last.text !== text) {
+                    if (this._toastQueue.length < 6) this._toastQueue.push({ text, color });
+                }
+                return;
+            }
+            this._displayToast(text, color);
+        }
+
+        /* --------------------------------------------- A1.7 bounds & A1.9 firstLook */
+        _applyMapBounds(S, def) {
+            const b = def && def.map && def.map.bounds;
+            if (!b || !BO.World || !Array.isArray(BO.World.colliders)) return;
+            const wallHMin = -50, wallHMax = 200, thick = 2.0;
+            const pushCol = (x1, z1, x2, z2) => {
+                BO.World.colliders.push({
+                    minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+                    minY: wallHMin, maxY: wallHMax,
+                    minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2),
+                    enemiesOnly: false, active: true, mgBound: true
+                });
+            };
+            if (Array.isArray(b.poly) && b.poly.length >= 3) {
+                for (let i = 0; i < b.poly.length; i++) {
+                    const [x1, z1] = b.poly[i];
+                    const [x2, z2] = b.poly[(i + 1) % b.poly.length];
+                    const len = Math.hypot(x2 - x1, z2 - z1);
+                    const steps = Math.max(1, Math.ceil(len / 1.5));
+                    for (let k = 0; k <= steps; k++) {
+                        const t = k / steps;
+                        const px = x1 + (x2 - x1) * t;
+                        const pz = z1 + (z2 - z1) * t;
+                        pushCol(px - 0.85, pz - 0.85, px + 0.85, pz + 0.85);
+                    }
+                }
+            } else if (typeof b.radius === 'number') {
+                const cx = b.cx || 0, cz = b.cz || 0, r = b.radius;
+                const segs = 24;
+                for (let i = 0; i < segs; i++) {
+                    const a = (i / segs) * TAU;
+                    const px = cx + Math.cos(a) * (r + thick * 0.5);
+                    const pz = cz + Math.sin(a) * (r + thick * 0.5);
+                    pushCol(px - thick * 0.6, pz - thick * 0.6, px + thick * 0.6, pz + thick * 0.6);
+                }
+            } else if (b.minX !== undefined && b.maxX !== undefined && b.minZ !== undefined && b.maxZ !== undefined) {
+                pushCol(b.minX - thick, b.minZ - thick, b.minX, b.maxZ + thick);
+                pushCol(b.maxX, b.minZ - thick, b.maxX + thick, b.maxZ + thick);
+                pushCol(b.minX - thick, b.minZ - thick, b.maxX + thick, b.minZ);
+                pushCol(b.minX - thick, b.maxZ, b.maxX + thick, b.maxZ + thick);
+            }
+        }
+
+        _pointInBounds(b, x, z, margin = 0.5) {
+            if (!b) return true;
+            if (Array.isArray(b.poly) && b.poly.length >= 3) {
+                let inside = false;
+                for (let i = 0, j = b.poly.length - 1; i < b.poly.length; j = i++) {
+                    const xi = b.poly[i][0], zi = b.poly[i][1];
+                    const xj = b.poly[j][0], zj = b.poly[j][1];
+                    if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) inside = !inside;
+                }
+                return inside;
+            }
+            if (typeof b.radius === 'number') {
+                const cx = b.cx || 0, cz = b.cz || 0;
+                return Math.hypot(x - cx, z - cz) <= b.radius + margin;
+            }
+            if (b.minX !== undefined && b.maxX !== undefined && b.minZ !== undefined && b.maxZ !== undefined) {
+                return x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
+            }
+            return true;
+        }
+
+        _updateBounds(S, def, P, dt) {
+            if (!def || !def.map || !P || def.rail || P.rideState) return;
+            const b = def.map.bounds;
+            const h = this.hud;
+            if (b) {
+                const inside = this._pointInBounds(b, P.pos.x, P.pos.z, 0.5);
+                if (inside) {
+                    S._oobTimer = 0;
+                    if (P.onGround && S._lastSafePos) S._lastSafePos.copy(P.pos);
+                    if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                    if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+                } else {
+                    S._oobTimer = (S._oobTimer || 0) + dt;
+                    if (S._oobTimer >= 1.0) {
+                        if (h && h.boundsVig) h.boundsVig.classList.add('on');
+                        if (h && h.boundsWarn) h.boundsWarn.classList.remove('hidden');
+                    }
+                    if (S._oobTimer >= 4.0) {
+                        S._oobTimer = 0;
+                        const sp = S._lastSafePos || def.map.spawn || { x: 0, y: 0.2, z: 0 };
+                        P.pos.set(sp.x, sp.y, sp.z);
+                        P.vel.set(0, 0, 0);
+                        if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                        if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+                        this.toast('RETURNED TO THE COURSE', '#fde68a');
+                    }
+                }
+            }
+            if (typeof def.map.killY === 'number' && P.pos.y < def.map.killY) {
+                S.falls = (S.falls || 0) + 1;
+                if (typeof def.onFall === 'function') {
+                    this._guard('onFall', def.onFall, def, S, this.lib);
+                } else {
+                    const sp = S._lastSafePos || def.map.spawn || { x: 0, y: 0.2, z: 0 };
+                    P.pos.set(sp.x, sp.y, sp.z);
+                    P.vel.set(0, 0, 0);
+                    this.flashScreen('rgba(239, 68, 68, 0.28)');
+                    this.toast('OUT OF BOUNDS — RESPAWNED', '#fca5a5');
+                }
+                S._oobTimer = 0;
+                if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+            }
+        }
+
+        _initFirstLook(S, def) {
+            if (!def || !def.firstLook || !BO.Player) return;
+            const P = BO.Player;
+            const fl = def.firstLook;
+            let ty = P.yaw, tp = P.pitch || 0;
+            if (typeof fl === 'object' && fl !== null && fl.yaw !== undefined) {
+                ty = fl.yaw;
+                if (fl.pitch !== undefined) tp = fl.pitch;
+            } else {
+                const tx = Array.isArray(fl) ? fl[0] : fl.x;
+                const tyPos = Array.isArray(fl) ? fl[1] : (fl.y ?? 1.4);
+                const tz = Array.isArray(fl) ? fl[2] : fl.z;
+                if (tx !== undefined && tz !== undefined) {
+                    const eyeY = P.pos.y + (def.eyeHeight || 1.6);
+                    const dx = tx - P.pos.x, dy = tyPos - eyeY, dz = tz - P.pos.z;
+                    ty = Math.atan2(-dx, -dz);
+                    tp = Math.atan2(dy, Math.max(0.001, Math.hypot(dx, dz)));
+                }
+            }
+            S._firstLook = { startYaw: P.yaw, startPitch: P.pitch || 0, targetYaw: ty, targetPitch: tp, t: 0, dur: 0.3 };
+        }
+
+        _updateFirstLook(S, P, dt) {
+            const fl = S && S._firstLook;
+            if (!fl || !P) return;
+            fl.t += dt;
+            const u = Math.min(1, fl.t / fl.dur);
+            const e = 1 - Math.pow(1 - u, 3);
+            let dy = (fl.targetYaw - fl.startYaw) % TAU;
+            if (dy > Math.PI) dy -= TAU;
+            if (dy < -Math.PI) dy += TAU;
+            P.yaw = fl.startYaw + dy * e;
+            P.pitch = fl.startPitch + (fl.targetPitch - fl.startPitch) * e;
+            if (u >= 1) S._firstLook = null;
         }
 
         flashScreen(color) {
@@ -4504,17 +4825,15 @@
                     + 'background:radial-gradient(circle at 50% 50%, rgba(16,185,129,0.06) 42%, rgba(2,24,18,0.68) 100%),'
                     + 'repeating-linear-gradient(0deg, rgba(52,211,153,0.05) 0px, rgba(52,211,153,0.05) 1px, transparent 1px, transparent 3px);'
                     + 'mix-blend-mode:screen;box-shadow:inset 0 0 90px rgba(6,78,59,0.85);';
-                const tag = document.createElement('div');
-                tag.textContent = 'FLIR THERMAL • WHOT [Q]';
-                tag.style.cssText = 'position:absolute;top:76px;left:50%;transform:translateX(-50%);padding:3px 10px;'
-                    + 'border:1px solid rgba(52,211,153,0.65);background:rgba(2,44,34,0.72);color:#6ee7b7;'
-                    + 'font:800 11px monospace;letter-spacing:2px;border-radius:4px;';
-                el.appendChild(tag);
                 document.body.appendChild(el);
             }
             el.style.display = 'block';
-        } else if (el) {
-            el.style.display = 'none';
+            if (MG && MG.lib && MG.lib.hud) {
+                MG.lib.hud.chip('heli-flir', '<div class="mgx-chip mgx-hot" style="border-color:rgba(52,211,153,0.65);color:#6ee7b7;">FLIR THERMAL • WHOT [Q]</div>', { region: 'right' });
+            }
+        } else {
+            if (el) el.style.display = 'none';
+            if (MG && MG.lib && MG.lib.hud) MG.lib.hud.removeChip('heli-flir');
         }
     }
 
@@ -11209,7 +11528,8 @@
             atmosphere: { skyTop: 0x020617, skyBottom: 0x1e293b, fogColor: 0x111827, fogDensity: 0.012, sunColor: 0xc7d2fe, sunIntensity: 0.25, sunPos: [20, 60, 30], hemiSky: 0xfff1d6, hemiGround: 0x3b2f2a, hemiIntensity: 1.05, moon: true },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -18, 90, 1, 90, 'concrete')],
-            spawn: { x: 0, y: 0, z: 6, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 6, yaw: 0 },
+            bounds: { minX: -28, maxX: 28, minZ: -44, maxZ: 14 }
         },
         keys: [['WASD', 'Move room to room'], ['LMB', 'Shoot'], ['Q', 'Flashbang Breach (3)'], ['R', 'Retry from results']],
         build(S) {
@@ -13654,7 +13974,9 @@
             if (D.wrathStacks > 0) buffs.push(`<span style="color:#fca5a5;margin-left:6px">⚔+${D.wrathStacks * 15}%</span>`);
             if (D.ironhideStacks > 0) buffs.push(`<span style="color:#7dd3fc;margin-left:6px">🛡+${D.ironhideStacks * 25}</span>`);
             if (D.fleetfootStacks > 0) buffs.push(`<span style="color:#fde047;margin-left:6px">⚡+${D.fleetfootStacks * 10}%</span>`);
-            let html = `<div class="br-heals"><span>MAX HEALS</span><div class="br-pips">${pips}</div>${buffs.join('')}</div>`;
+            const healsHtml = `<div class="br-heals"><span>MAX HEALS</span><div class="br-pips">${pips}</div>${buffs.join('')}</div>`;
+            if (lib && lib.hud) lib.hud.chip('br-heals', healsHtml, { region: 'right' });
+            let html = '';
             const z = D.boss;
             if (z && (D.phase === 'fight' || D.phase === 'intro' || D.phase === 'victory')) {
                 const frac = clamp01(z.hp / z.maxHp);
@@ -14760,7 +15082,8 @@
             map: {
                 atmosphere: { skyTop: 0x05010f, skyBottom: 0x0b0620, fogColor: 0x0b0620, fogDensity: 0.02, sunColor: 0xc4b5fd, sunIntensity: 0.3, sunPos: [0, 50, 10], hemiSky: 0xa78bfa, hemiGround: 0x1e1b4b, hemiIntensity: 1.0 },
                 boxes: [B(0, -0.5, -4, 30, 1, 30, 'concrete')],
-                spawn: { x: 0, y: 0, z: 0.9, yaw: 0 }
+                spawn: { x: 0, y: 0, z: 0.9, yaw: 0 },
+                bounds: cfg.freeMove ? { minX: -5.0, maxX: 5.0, minZ: -0.4, maxZ: 4.0 } : undefined
             },
             countdown: 3,
             build(S) {
@@ -15885,7 +16208,7 @@
         hud(S) {
             const me = S.data.balls[0];
             const pc = me.punchCd, dc = me.dashCd;
-            const ring = (cd, max, label, key) => `<div class="mgx-cd ${cd <= 0 ? 'ready' : ''}"><div class="mgx-cd-fill" style="height:${((1 - cd / max) * 100).toFixed(0)}%"></div><b>${label}</b><small>${cd > 0 ? cd.toFixed(1) + 's' : key}</small></div>`;
+            const ring = (cd, max, label, key) => `<div class="mgx-cd ${cd <= 0 ? 'ready' : ''}" style="--cd-pct:${((1 - cd / max) * 100).toFixed(0)}%"><b>${label}</b><small>${cd > 0 ? cd.toFixed(1) + 's' : key}</small></div>`;
             return `<div class="mgx-brawl"><div class="mgx-chip">BALLS LEFT <b>${S.data.alive}</b></div><div class="mgx-chip">KNOCKOUTS <b>${S.data.kos}</b></div>${S.data.platR < PLAT_R - 0.2 ? '<div class="mgx-chip mgx-bad">PLATFORM SHRINKING</div>' : ''}</div>
                 <div class="mgx-cds">${ring(pc, PUNCH_CD, 'PUNCH', 'LMB')}${ring(dc, DASH_CD, 'DASH', 'RMB')}</div>`;
         },
@@ -16574,7 +16897,7 @@
         }
         if (D.carSign) D.carSign.visible = !!c.escape;
         D.phase = 'brief';
-        D.briefT = 5.5;
+        D.briefT = 2.5;
         D.panic = 0;
         D.intelCd = 0;
         D.missionShots = S.shots;
@@ -16780,7 +17103,8 @@
             S.add(car);
             contractStart(S);
         },
-        dispose() {
+        dispose(S, lib) {
+            if (lib && lib.hud) lib.hud.removeChip('contracts-dossier');
             if (BO.MinigameAudio) BO.MinigameAudio.stop();
             if (BO.Assets && BO.Assets.stopMusicClips) BO.Assets.stopMusicClips(0.25);
         },
@@ -16864,18 +17188,20 @@
             }
             return true;
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data;
             const c = CONTRACTS[D.mission];
             const sw = (c.swatches || []).map((h) => `<i style="background:#${h.toString(16).padStart(6, '0')}"></i>`).join('');
             const left = D.phase === 'live' ? Math.max(0, c.time - (S.t - D.liveAt)) : c.time;
-            const card = `<div class="mgx-dossier ${D.phase === 'brief' ? 'big' : ''}"><small>CONTRACT ${D.mission + 1} / ${CONTRACTS.length}</small><h3>${esc(c.name.toUpperCase())}</h3>
+            const isBrief = D.phase === 'brief';
+            const card = `<div class="mgx-dossier ${isBrief ? '' : 'compact'}"><small>CONTRACT ${D.mission + 1} / ${CONTRACTS.length}</small><h3>${esc(c.name.toUpperCase())}</h3>
                 <ul>${c.brief.map((b) => `<li>${b}</li>`).join('')}</ul><div class="mgx-sw">${sw}</div>
-                ${D.phase === 'brief' ? `<div class="mgx-brief-go">STARTS IN ${Math.ceil(D.briefT)} • [SPACE] READY</div><em>Shoot only the mark. A civilian casualty ends the run.</em>` : ''}</div>`;
+                ${isBrief ? `<div class="mgx-brief-go">STARTS IN ${Math.ceil(D.briefT)} • [SPACE] READY</div><em>Shoot only the mark. Civilian hit ends the run.</em>` : ''}</div>`;
+            if (lib && lib.hud) lib.hud.chip('contracts-dossier', card, { region: 'right' });
             const timer = D.phase === 'live' ? `<div class="mgx-chip ${left < 10 ? 'mgx-bad' : ''}">CONTRACT TIME <b>${left.toFixed(left < 10 ? 1 : 0)}</b></div>` : '';
             const intel = D.phase === 'live' ? `<div class="mgx-chip ${(D.intelCd || 0) <= 0 ? 'mgx-hot' : ''}">INTEL [Q] <b>${(D.intelCd || 0) <= 0 ? 'READY' : D.intelCd.toFixed(0) + 's'}</b></div>` : '';
             const fail = D.phase === 'failed' ? `<div class="mgx-chip mgx-bad">${esc(D.failWhy || '')}</div>` : '';
-            return card + `<div class="mgx-contract-row">${timer}${intel}${fail}<div class="mgx-chip">COMPLETED <b>${D.completed}</b></div></div>`;
+            return `<div class="mgx-contract-row">${timer}${intel}${fail}<div class="mgx-chip">COMPLETED <b>${D.completed}</b></div></div>`;
         },
         scoreText(S) { return Math.round(S.displayScore).toLocaleString(); },
         result(S) {
@@ -19177,7 +19503,8 @@
             skybox: 'skybox-night.png',
             atmosphere: { skyTop: 0x090d1f, skyBottom: 0x312e81, fogColor: 0x0f172a, fogDensity: 0.0052, sunColor: 0x38bdf8, sunIntensity: 1.25, sunPos: [26, 48, -40], hemiSky: 0x67e8f9, hemiGround: 0x1e293b, hemiIntensity: 0.92, moon: true },
             boxes: [B(0, -0.5, -75, 60, 1, 190, 'concrete')],
-            spawn: { x: 0, y: 0, z: 2, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 2, yaw: 0 },
+            bounds: { minX: -11.5, maxX: 11.5, minZ: -159.5, maxZ: 5.5 }
         },
         build(S) {
             if (BO.Assets && BO.Assets.applySkybox) BO.Assets.applySkybox(S.scene, 'skybox-night.png');
@@ -19499,7 +19826,8 @@
             atmosphere: { skyTop: 0x0c4a6e, skyBottom: 0xbbf7d0, fogColor: 0xa7c4a0, fogDensity: 0.005, sunColor: 0xfff7d6, sunIntensity: 1.5, sunPos: [-40, 60, 20], hemiSky: 0xd9f99d, hemiGround: 0x365314, hemiIntensity: 0.85 },
             skybox: 'skybox-morning.png',
             boxes: [B(0, -0.5, 0, 200, 1, 200, 'grass')],
-            spawn: { x: 0, y: 0, z: 25, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 25, yaw: 0 },
+            bounds: { minX: -96, maxX: 96, minZ: -96, maxZ: 96 }
         },
         build(S) {
             K.groundPlane(S, 200, 0x3f6212, 0.002);
@@ -21550,7 +21878,8 @@
             atmosphere: { skyTop: 0x020617, skyBottom: 0x1e1b4b, fogColor: 0x0f172a, fogDensity: 0.0075, sunColor: 0xc7d2fe, sunIntensity: 0.58, sunPos: [-40, 60, -60], hemiSky: 0x818cf8, hemiGround: 0x111827, hemiIntensity: 0.92, moon: true },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -90, 170, 1, 240, 'grass')],
-            spawn: { x: 0, y: 0, z: 16, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 16, yaw: 0 },
+            bounds: { minX: -71.5, maxX: 71.5, minZ: -195.5, maxZ: 19.5 }
         },
         build(S) {
             K.groundPlane(S, 240, 0x14261c, 0.002);
@@ -27109,7 +27438,8 @@
             atmosphere: { skyTop: 0x070b14, skyBottom: 0x261447, fogColor: 0x161430, fogDensity: 0.0085, sunColor: 0xc084fc, sunIntensity: 1.1, sunPos: [20, 48, 22], hemiSky: 0x7e22ce, hemiGround: 0x1c1917, hemiIntensity: 0.95 },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -10, 110, 1, 110, 'asphalt')],
-            spawn: { x: 0, y: 0, z: 18, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 18, yaw: 0 },
+            bounds: { minX: -32, maxX: 32, minZ: -42, maxZ: 26 }
         },
         build(S) {
             const CS = BO.CourseScenery;
@@ -27688,16 +28018,16 @@
             const siege = D.siege;
             const evoNames = ['', 'STAGE 1 ALPHA', 'STAGE 2 TYRANT', 'STAGE 3 APEX'];
             const wardenPct = Math.max(0, Math.ceil((100 * siege.hp) / siege.maxHp));
-            const mission = !siege.gateOpen ? 'BREACH • Shatter both green pressure locks' : siege.awake ? (siege.attack === 'recover' ? 'WARDEN CORE EXPOSED • STRIKE NOW!' : (siege.phase2 ? 'WARDEN OVERCLOCKED • ' : 'WARDEN ONLINE • ') + siege.attack.toUpperCase()) : 'INNER YARD • Eliminate defenders & turrets';
+            const mission = !siege.gateOpen ? 'BREACH PRESSURE LOCKS' : siege.awake ? (siege.attack === 'recover' ? 'WARDEN EXPOSED • STRIKE NOW!' : (siege.phase2 ? 'WARDEN OVERCLOCKED • ' : 'WARDEN • ') + siege.attack.toUpperCase()) : 'INNER YARD • CLEAR DEFENDERS';
             const wardenBar = siege.awake && siege.hp > 0 ? `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>BASTION WARDEN ${siege.phase2 ? '• PHASE 2' : ''} ${siege.attack === 'recover' ? '• EXPOSED 1.9x' : ''}</span><b>${siege.hp} / ${siege.maxHp} (${wardenPct}%)</b></div><div class="fun-bar"><i style="width:${wardenPct}%;background:${siege.attack === 'recover' ? 'linear-gradient(90deg,#84cc16,#fde047)' : siege.phase2 ? 'linear-gradient(90deg,#0284c7,#38bdf8)' : 'linear-gradient(90deg,#ea580c,#fbbf24)'}"></i></div></div></div>` : '';
-            return `<div class="course-console siege-console"><strong>${mission}</strong><span><b>${evoNames[siege.evoStage || 1]}</b> (${siege.biomass} BIO)</span><span>[C] POUNCE <b>${siege.pounceCd > 0 ? siege.pounceCd.toFixed(1) + 's' : 'READY'}</b></span><span>[F] RUPTURE <b>${siege.slamCd > 0 ? siege.slamCd.toFixed(1) + 's' : 'READY'}</b></span><span>HORDE <b>${D.allies.filter((a) => a.alive).length}</b></span></div>${wardenBar}<div class="fun-panel"><div class="mgx-chip">DEFENDERS <b>${D.humansLeft} / 4</b></div><div class="mgx-chip">TURRETS <b>${siege.turrets.filter((t) => t.alive).length}/2</b></div><div class="mgx-chip">NESTS <b>${D.nests.filter((n) => n.captured).length}/2</b></div><div class="mgx-chip">${rooting ? 'ROOTING ' + Math.floor(rooting.fill / 3 * 100) + '%' : D.mark ? 'MARKED ' + Math.ceil(D.markTime) + 's' : '[E] MARK / RALLY'}</div></div>
+            return `<div class="course-console siege-console"><strong>${mission}</strong><span><b>${evoNames[siege.evoStage || 1]}</b> (${siege.biomass})</span><span>DEFENDERS <b>${D.humansLeft}/4</b></span><span>NESTS <b>${D.nests.filter((n) => n.captured).length}/2</b></span><span>HORDE <b>${D.allies.filter((a) => a.alive).length}</b></span><span>${rooting ? 'ROOTING ' + Math.floor(rooting.fill / 3 * 100) + '%' : '[C] POUNCE / [F] RUPTURE / [E] MARK'}</span></div>${wardenBar}
                 <div class="fun-skills">
-                    ${sk('LMB', siege.evoStage >= 2 ? 'TRIPLE ACID' : 'ACID', D.cdAcid, 'READY')}
-                    ${sk('RMB/V', siege.evoStage >= 3 ? 'APEX CLAWS' : 'CLAWS', D.cdMelee, 'READY')}
-                    ${sk('1', '5 ZOMBIES', D.cd5, 'SPAWN')}
-                    ${sk('2', 'UNCOMMON', D.cdUnc, 'SPAWN')}
-                    ${sk('3', '+50% SPD', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'FRENZY')}
-                    <div class="fun-sk ${D.ult >= 100 ? 'ready' : ''}"><b>[4/Q] EPIC BOSS</b><small>${D.ult >= 100 ? 'SUMMON!' : Math.floor(D.ult) + '%'}</small></div>
+                    ${sk('LMB', siege.evoStage >= 2 ? '3× ACID' : 'ACID', D.cdAcid, 'READY')}
+                    ${sk('RMB/V', siege.evoStage >= 3 ? 'APEX CLAW' : 'CLAW', D.cdMelee, 'READY')}
+                    ${sk('1', '5 ZOMBIES', D.cd5, 'READY')}
+                    ${sk('2', 'UNCOMMON', D.cdUnc, 'READY')}
+                    ${sk('3', 'FRENZY', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'READY')}
+                    ${sk('4/Q', 'BOSS', D.ult >= 100 ? 0 : 1, D.ult >= 100 ? 'READY!' : Math.floor(D.ult) + '%')}
                 </div>`;
         },
         qaBot(S, L, ctx) {
@@ -28228,7 +28558,17 @@
         map: {
             atmosphere: { skyTop: 0x0b1224, skyBottom: 0xd9561a, fogColor: 0x3b180a, fogDensity: 0.0042, sunColor: 0xfdba74, sunIntensity: 1.6, sunPos: [-40, 28, -40], hemiSky: 0xfdba74, hemiGround: 0x1e293b, hemiIntensity: 0.92 },
             boxes: [B(0, -0.5, -16, 130, 1, 130, 'asphalt'), B(0, TOWER_H * 0.5, 0, 5.6, TOWER_H, 5.6, 'soviet_concrete')],
-            spawn: { x: 0, y: TOWER_H + 0.15, z: 0.6, yaw: 0 }
+            spawn: { x: 0, y: TOWER_H + 0.15, z: 0.6, yaw: 0 },
+            bounds: { minX: -58, maxX: 58, minZ: -74, maxZ: 42 },
+            killY: 0.4,
+            allowIntentionalFall: true
+        },
+        onFall(S) {
+            S.data.attempts++;
+            SFX.buzzer();
+            MG.flashScreen('rgba(239,68,68,0.3)');
+            MG.toast('MISSED — RESPAWNED BACK AT PAD!', '#fca5a5');
+            this._respawnTop(S);
         },
         build(S) {
             const CS = BO.CourseScenery;
@@ -28539,6 +28879,7 @@
 
             if (D.jumped && (P.pos.y <= 0.45 || (P.onGround && P.pos.y < height - 1))) {
                 D.attempts++;
+                S.falls = (S.falls || 0) + 1;
                 SFX.buzzer();
                 MG.flashScreen('rgba(239,68,68,0.3)');
                 MG.toast('MISSED — RESPAWNED BACK AT PAD!', '#fca5a5');
@@ -28655,7 +28996,7 @@
             const D = S.data, reqDeg = D.sb ? D.sb.spinReq : 360;
             const deg = Math.min(Math.max(1, reqDeg), Math.round(Math.abs(D.spinAccum) * 180 / Math.PI));
             const spinFrac = D.armedT > 0 ? 1 : (reqDeg <= 0 ? 1 : Math.min(1, deg / reqDeg));
-            const dash = (138.2 * (1 - spinFrac)).toFixed(1);
+            const spinDeg = (spinFrac * 360).toFixed(1);
             const scopeLeft = Math.max(0, 1.0 - (S.data._scopeT || 0));
             const padName = BO.FlightCircuit.pad(D).name.toUpperCase();
             const mapName = (TRICK_MAPS[D.mapId]?.label || 'Foundry Tower').toUpperCase();
@@ -28669,7 +29010,7 @@
                         ? `<b style="color:#4ade80">ARMED • FIRE ${D.sb && D.sb.unlimitedWindow ? '∞' : D.armedT.toFixed(2) + 's'}!</b>`
                         : `SPIN <b>${deg}° / ${reqDeg}°</b>`;
             const killcamFX = D.killcamT > 0 ? `<div style="position:fixed;inset:0;pointer-events:none;border-top:26px solid rgba(0,0,0,0.82);border-bottom:26px solid rgba(0,0,0,0.82);box-shadow:inset 0 0 90px rgba(250,204,21,0.22);z-index:18;"></div>` : '';
-            const spinRing = `<svg viewBox="0 0 52 52" style="width:40px;height:40px;flex-shrink:0;transform:rotate(-90deg)"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.25)" stroke-width="5"/><circle cx="26" cy="26" r="22" fill="none" stroke="${D.armedT > 0 ? '#4ade80' : '#f59e0b'}" stroke-width="5" stroke-dasharray="138.2" stroke-dashoffset="${dash}" stroke-linecap="round"/></svg>`;
+            const spinRing = `<div style="width:38px;height:38px;flex-shrink:0;border-radius:50%;background:radial-gradient(closest-side,#0b1322 68%,transparent 70%),conic-gradient(${D.armedT > 0 ? '#4ade80' : '#f59e0b'} ${spinDeg}deg,rgba(148,163,184,0.25) 0);"></div>`;
             const sbNote = D.isSandbox ? `<span><b>[TAB/B]</b> SANDBOX • <b>[P]</b> PLACE • <b>[R]</b> RESET • <b>[F]</b> SLOW-MO ${D.sb.slowMoAir ? '<b style="color:#38bdf8">ON</b>' : 'OFF'}</span>` : `<span>SCOPE <b>${scopeLeft.toFixed(2)}s</b></span><span>FALLS <b>${D.attempts}</b></span>`;
             return `${killcamFX}<div class="course-console flight-console" style="gap:10px 14px;">${spinRing}<div><div style="display:flex;gap:12px;align-items:center;"><strong>${mapName} • ${D.isSandbox ? 'SANDBOX' : FLIGHTS[Math.min(D.round, 5) - 1].name + ' (' + Math.min(D.round, D.totalRounds) + '/' + D.totalRounds + ')'}</strong><span>${status}</span>${sbNote}</div>${D.armedT > 0 ? `<div class="fun-bar" style="margin-top:4px;height:5px;"><i style="width:${winPct}%;background:linear-gradient(90deg,#4ade80,#fde047)"></i></div>` : ''}</div></div>`;
         },
@@ -28807,7 +29148,8 @@
             atmosphere: { skyTop: 0x5c94fc, skyBottom: 0x93c5fd, fogColor: 0x93c5fd, fogDensity: 0.0036, sunColor: 0xfffbeb, sunIntensity: 1.75, sunPos: [20, 60, 20], hemiSky: 0xe0f2fe, hemiGround: 0x15803d, hemiIntensity: 0.95 },
             skybox: 'skybox-day.png',
             boxes: [],
-            spawn: { x: 0, y: 0.1, z: 0, yaw: 0 }
+            spawn: { x: 0, y: 0.1, z: 0, yaw: 0 },
+            bounds: { minX: -12, maxX: 12, minZ: -160, maxZ: 14 }
         },
         build(S) {
             S.data.ringsTaken = 0; S.data.recoveries = 0; S.data.beaconsLit = 0;
@@ -28841,6 +29183,7 @@
             S.data.stageObjs = [];
             S.clearTargets();
             BO.World.colliders = [];
+            MG.lib?.hud?.reapplyBounds?.();
             S.data.qBlocks = []; S.data.pipes = []; S.data.goombas = []; S.data.piranhas = [];
             S.data.coinMeshes = []; S.data.firebars = []; S.data.pits = []; S.data.movers = [];
         },
@@ -30423,13 +30766,14 @@
         tagline: 'Start Solo! Follow the Compass & Beacon across Crystalia, recruit 3 Allies, Shop, Hunt Elites & slay 3 Bosses!',
         desc: 'An entire explorable Final Fantasy world! Begin alone in Crystalia Village, follow your Horizon Compass & 3D Golden Beacon to speak with Elder Aldric, visit the Weapon/Item Shop & Inn, sprint on Chocobo-speed ([Shift]) across Whispering Woods, Sunscorch Canyon, and Ironhold Citadel to recruit Aria, Vex & Titus, hunt 3 Optional Elites, loot 8 chests, and conquer 3 legendary Bosses with animated 3D spells & Limit Breaks!',
         heroLabel: 'FUN • FULL EXPLORABLE STORY JRPG', duration: 0, stars: [4000, 9000, 15000, 24000],
-        standardWeapon: 'm1911', lockWeapon: true, blockFire: true, hideViewmodel: true, customMusic: true,
+        standardWeapon: 'm1911', lockWeapon: true, blockFire: true, hideViewmodel: true, customMusic: true, hideStats: true,
         weaponNote: 'WASD Explore • [SHIFT] Chocobo Sprint • [E] Talk / Shop / Chests / Elites • [1–6] Battle',
         keys: [['WASD / SHIFT', 'Explore / Chocobo Sprint'], ['E', 'Interact (NPCs / Shop / Chests / Elites / Bosses)'], ['1–6 / MOUSE', 'Command ATB Battles']],
         map: {
             atmosphere: { skyTop: 0x050816, skyBottom: 0x1e3a8a, fogColor: 0x0f172a, fogDensity: 0.0052, sunColor: 0xbfdbfe, sunIntensity: 1.45, sunPos: [20, 60, 20], hemiSky: 0x60a5fa, hemiGround: 0x1e1b4b, hemiIntensity: 0.95 },
             boxes: [B(0, -0.5, -18, 200, 1, 200, 'concrete')],
-            spawn: { x: 0, y: 0, z: 28, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 28, yaw: 0 },
+            bounds: { minX: -72, maxX: 72, minZ: -94, maxZ: 44 }
         },
         build(S) {
             if (BO.MinigameAudio) BO.MinigameAudio.start('ff:explore');
@@ -30626,27 +30970,33 @@
             const ui = document.createElement('div');
             ui.id = 'ff-rpg-ui'; ui.className = 'ff-shell'; ui.style.display = 'none';
             ui.addEventListener('mousedown', (e) => e.stopPropagation());
-            document.body.appendChild(ui);
+            const dlgHost = document.getElementById('mg-dialogue') || document.getElementById('mg-hud') || document.body;
+            dlgHost.appendChild(ui);
             S.data.ui = ui;
 
             const qh = document.createElement('div');
-            qh.className = 'ff-quest'; document.body.appendChild(qh);
+            qh.className = 'ff-quest';
+            const rightHost = document.getElementById('mg-right-rail') || document.getElementById('mg-hud') || document.body;
+            rightHost.appendChild(qh);
             S.data.questUi = qh;
 
             const comp = document.createElement('div');
             comp.id = 'ff-compass-ui';
-            comp.style.cssText = 'position:fixed;top:74px;left:50%;transform:translateX(-50%);width:min(440px,86vw);height:36px;background:rgba(6,10,24,0.88);border:1px solid rgba(250,204,21,0.5);border-radius:9px;overflow:hidden;pointer-events:none;z-index:26;box-shadow:0 8px 24px rgba(0,0,0,0.55);font-family:var(--font-ui);';
-            document.body.appendChild(comp);
+            comp.className = 'ff-compass';
+            const chipHost = document.getElementById('mg-extra-chips') || document.getElementById('mg-hud') || document.body;
+            chipHost.appendChild(comp);
             S.data.compassUi = comp;
 
             const mapBox = document.createElement('div');
             mapBox.className = 'ff-map';
             mapBox.innerHTML = '<canvas width="148" height="148"></canvas>';
-            document.body.appendChild(mapBox);
+            const leftHost = document.getElementById('mg-left-extra') || document.getElementById('mg-hud') || document.body;
+            leftHost.appendChild(mapBox);
             S.data.mapBox = mapBox; S.data.mapCtx = mapBox.querySelector('canvas').getContext('2d');
             this._updateQuestHUD(S);
             this._drawMiniMap(S);
         },
+        hud(S) { this._updateQuestHUD(S); return ''; },
         _drawMiniMap(S) {
             const g = S.data.mapCtx; if (!g) return;
             const w = 148, h = 148, toXY = (wx, wz) => [w * 0.5 + wx * 0.72, h * 0.62 + wz * 0.72];
@@ -30678,6 +31028,12 @@
         },
         _updateQuestHUD(S) {
             const D = S.data, qh = D.questUi, comp = D.compassUi;
+            const rHost = document.getElementById('mg-right-rail');
+            if (qh && rHost && qh.parentElement !== rHost) rHost.appendChild(qh);
+            const cHost = document.getElementById('mg-extra-chips');
+            if (comp && cHost && comp.parentElement !== cHost) cHost.appendChild(comp);
+            const lHost = document.getElementById('mg-left-extra');
+            if (D.mapBox && lHost && D.mapBox.parentElement !== lHost) lHost.appendChild(D.mapBox);
             const qt = this._questTarget(S), P = BO.Player;
             const dist = Math.round(P.pos.distanceTo(qt.pos));
             const dirName = this._dirLabel(P.pos, qt.pos);
@@ -30695,10 +31051,12 @@
             const chestStr = nearChest ? `📦 CHEST RADAR: <b>${Math.round(nearCD)}m ${this._dirLabel(P.pos, nearChest.pos)}</b>` : '📦 ALL CHESTS LOOTED';
             const area = P.pos.z > 10 && Math.abs(P.pos.x) < 16 ? 'CRYSTALIA VILLAGE (SAFE)' : P.pos.x < -18 && P.pos.z > -32 ? 'EMERALD WOODS' : P.pos.x > 18 ? 'SUNSCORCH CANYON' : P.pos.z < -60 ? 'ASTRAL SANCTUM' : 'OVERWORLD WILDS';
             if (qh) {
-                qh.innerHTML = `<small>${area} • ${qt.step}</small><div><b>${esc(qt.title)}</b> (${dist}m ${dirName})</div><div style="margin-top:4px;color:#93c5fd;">PARTY: <b>${D.party.length}/4</b> • GIL: <b>${D.gil}</b> • ${chestStr}</div><div style="margin-top:2px;font-size:10px;color:#fde68a;">HOLD [SHIFT] CHOCOBO SPRINT</div>`;
+                const qHtml = `<small>${area} • ${qt.step}</small><div><b>${esc(qt.title)}</b> (${dist}m ${dirName})</div><div style="margin-top:4px;color:#93c5fd;">PARTY: <b>${D.party.length}/4</b> • GIL: <b>${D.gil}</b> • ${chestStr}</div><div style="margin-top:2px;font-size:10px;color:#fde68a;">HOLD [SHIFT] CHOCOBO SPRINT</div>`;
+                if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(qh, qHtml);
+                else if (qh._ffQ !== qHtml) { qh._ffQ = qHtml; qh.innerHTML = qHtml; }
             }
             if (comp) {
-                comp.style.display = D.mode === 'explore' ? 'block' : 'none';
+                comp.classList.toggle('hidden', D.mode !== 'explore');
                 const heading = -P.yaw;
                 const bearing = Math.atan2(qt.pos.x - P.pos.x, -(qt.pos.z - P.pos.z));
                 const rel = BO.Math.wrapAngle(bearing - heading);
@@ -30709,10 +31067,12 @@
                     const dr = BO.Math.wrapAngle(ang - heading);
                     if (Math.abs(dr) > fovHalf) return '';
                     const x = (50 + (dr / fovHalf) * 46).toFixed(1);
-                    return `<span style="position:absolute;left:${x}%;top:4px;transform:translateX(-50%);font-size:10px;font-weight:800;color:${lbl === 'N' ? '#facc15' : '#93c5fd'};">${lbl}</span>`;
+                    return `<span style="position:absolute;left:${x}%;top:2px;line-height:13px;transform:translateX(-50%);font-size:9.5px;font-weight:800;color:${lbl === 'N' ? '#facc15' : '#93c5fd'};">${lbl}</span>`;
                 }).join('');
                 const offEdge = rel < -fovHalf ? '◀ ' : rel > fovHalf ? ' ▶' : '';
-                comp.innerHTML = `${ticks}<div style="position:absolute;left:${pct.toFixed(1)}%;bottom:3px;transform:translateX(-50%);font-size:11px;font-weight:900;color:#fde047;text-shadow:0 0 8px #f59e0b;white-space:nowrap;">${offEdge}◆ ${dist}m${offEdge ? '' : ''}</div>`;
+                const cHtml = `${ticks}<div style="position:absolute;left:${pct.toFixed(1)}%;top:21px;line-height:15px;transform:translateX(-50%);font-size:10.5px;font-weight:900;color:#fde047;text-shadow:0 0 8px #f59e0b;white-space:nowrap;">${offEdge}◆ ${dist}m</div>`;
+                if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(comp, cHtml);
+                else if (comp._ffC !== cHtml) { comp._ffC = cHtml; comp.innerHTML = cHtml; }
             }
         },
         onKey(S, code) {
@@ -30870,6 +31230,9 @@
             if (BO.MinigameAudio) BO.MinigameAudio.start(questTag ? 'ff:boss' : 'ff:battle');
             D.log = questTag ? `⚠ ${D.enemy.name} ENGAGES!` : `Ambush! Wild ${D.enemy.name} blocks the path!`;
             D.ui.style.display = 'block';
+            const dlgHost = document.getElementById('mg-dialogue');
+            if (dlgHost) dlgHost.classList.remove('hidden');
+            if (D.ui && D.ui.parentElement !== dlgHost && dlgHost) dlgHost.appendChild(D.ui);
             this._refreshBattleUI(S);
         },
         _refreshBattleUI(S) {
@@ -31072,6 +31435,8 @@
             const D = S.data;
             if (D.battleGroup) { S.scene.remove(D.battleGroup); D.battleGroup = null; }
             D.ui.style.display = 'none';
+            const dlgHost = document.getElementById('mg-dialogue');
+            if (dlgHost) dlgHost.classList.add('hidden');
             D.mode = 'explore';
             if (BO.MinigameAudio) BO.MinigameAudio.start('ff:explore');
             this._updateQuestHUD(S);
@@ -34407,19 +34772,19 @@
             }
             if (!P.alive) MG.finish('KITCHEN OVERRUN BY CRITICS & RATS', { color: '#f87171' });
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data;
             const heldName = D.held ? D.held.toUpperCase().replace('_', ' ') : 'EMPTY';
             const ticketHtml = D.tickets.map((tk) => {
                 const needStr = tk.spec.need.map((n) => n === 'cooked_patty' ? '🥩SEARED' : n === 'bun' ? '🍞BUN' : n === 'cheese' ? '🧀CHED' : '🥬GRN').join('+');
-                return `<div class="mgx-chip ${tk.vip ? 'mgx-hot' : ''}" style="border-color:${tk.vip ? '#fde047' : '#f97316'};"><b>${tk.vip ? '👑 VIP 2× ' : ''}${esc(tk.spec.name)}</b> <small>${needStr} (${Math.ceil(tk.timeLeft)}s)</small></div>`;
+                return `<div class="ck-ticket ${tk.vip ? 'vip' : ''}"><b>${tk.vip ? '👑 VIP 2× ' : ''}${esc(tk.spec.name)}</b><small>${needStr} (${Math.ceil(tk.timeLeft)}s)</small></div>`;
             }).join('');
+            if (lib && lib.hud) lib.hud.chip('ck-tickets', `<div class="ck-rail">${ticketHtml}</div>`, { region: 'right' });
             return `<div class="fun-panel">
                 <div class="mgx-chip mgx-hot">HAND <b>${esc(heldName)}</b></div>
                 <div class="mgx-chip">SERVED <b>${D.served}</b></div>
                 ${D.feverT > 0 ? `<div class="mgx-chip mgx-hot">🔥 FEVER <b>${D.feverT.toFixed(1)}s</b></div>` : `<div class="mgx-chip">PESTS SLAIN <b>${S.kills}</b></div>`}
-            </div>
-            <div class="fun-panel" style="margin-top:4px;">${ticketHtml}</div>`;
+            </div>`;
         },
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
@@ -37316,16 +37681,35 @@
             sx = W / 2 + (dx / mag) * W;
             sy = H / 2 + (dy / mag) * H;
         }
-        const padX = 88, padTop = 128, padBot = 92;
-        const clampedX = Math.max(padX, Math.min(W - padX, sx));
-        const clampedY = Math.max(padTop, Math.min(H - padBot, sy));
+        const padX = 96, padTop = 128, padBot = 120;
+        let clampedX = Math.max(padX, Math.min(W - padX, sx));
+        let clampedY = Math.max(padTop, Math.min(H - padBot, sy));
         const offScreen = behind || sx < padX || sx > W - padX || sy < padTop || sy > H - padBot;
+
+        // Keep edge pointers outside the central 30%x30% crosshair safe zone (+ half pill extents)
+        const halfW = 78, halfH = 16;
+        const szL = W * 0.35 - halfW - 6;
+        const szR = W * 0.65 + halfW + 6;
+        const szT = H * 0.35 - halfH - 6;
+        const szB = H * 0.65 + halfH + 6;
+        if (clampedX > szL && clampedX < szR && clampedY > szT && clampedY < szB) {
+            const dL = clampedX - szL, dR = szR - clampedX;
+            const dT = clampedY - szT, dB = szB - clampedY;
+            const minD = Math.min(dL, dR, dT, dB);
+            if (minD === dT && szT >= padTop) clampedY = szT;
+            else if (minD === dB && szB <= H - padBot) clampedY = szB;
+            else if (minD === dL) clampedX = Math.max(padX, szL);
+            else clampedX = Math.min(W - padX, szR);
+        }
 
         const dx = sx - W / 2, dy = sy - H / 2;
         const ang = Math.atan2(dy, dx);
         const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
         const arrow = offScreen ? arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8] : '◎';
-        return `<div style="position:fixed;left:${Math.round(clampedX)}px;top:${Math.round(clampedY)}px;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;background:rgba(6,10,22,0.88);border:2px solid ${color};color:${color};font:900 11px var(--font-mono);letter-spacing:1px;white-space:nowrap;box-shadow:0 0 14px ${color}66;pointer-events:none;z-index:34;">${arrow} ${label} • ${dist}m</div>`;
+        return {
+            x: Math.round(clampedX), y: Math.round(clampedY),
+            html: (x, y) => `<div style="position:fixed;left:${Math.round(x)}px;top:${Math.round(y)}px;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;background:rgba(6,10,22,0.88);border:2px solid ${color};color:${color};font:900 11px var(--font-mono);letter-spacing:1px;white-space:nowrap;box-shadow:0 0 14px ${color}66;pointer-events:none;z-index:34;">${arrow} ${label} • ${dist}m</div>`
+        };
     }
 
     MG.register({
@@ -37828,47 +38212,58 @@
             if (D.o2 <= 0) MG.finish('STATION HELIOS-9 DECOMPRESSED (0% O2)', { color: '#f87171' });
             else if (!P.alive) MG.finish('LOST IN ORBITAL EVA', { color: '#f87171' });
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data, P = BO.Player, cam = BO.App && BO.App.worldCamera;
             const step1Done = D.welds >= 4;
             const coresLeft = D.totalCores - D.coresDestroyed;
 
-            // Crystal-clear 2-Step Objective Banner
-            const objBanner = `<div style="width:100%;max-width:640px;padding:7px 14px;border-radius:10px;background:rgba(6,10,22,0.92);border:2px solid ${step1Done ? '#f43f5e' : '#38bdf8'};box-shadow:0 0 22px rgba(6,182,212,0.28);text-align:center;">
-                <div style="font:900 12px var(--font-ui);letter-spacing:1.4px;color:${step1Done ? '#4ade80' : '#fde047'};">${step1Done ? '✅' : '▶'} STEP 1: FLY TO RED HULL BREACHES & HOLD [LMB / E] TO WELD SEAL (${D.welds} / 4)</div>
-                <div style="font:900 12px var(--font-ui);letter-spacing:1.4px;margin-top:3px;color:${step1Done ? '#fda4af' : 'rgba(203,213,225,0.48)'};">${step1Done ? '▶' : '⏳'} STEP 2: DESTROY THE VOID-CARRIER REACTOR CORES (${D.coresDestroyed} / 3)</div>
+            // Compact Objective Bar in bottom-chips region
+            const objBanner = `<div class="fun-panel" style="border-color:${step1Done ? '#f43f5e' : '#38bdf8'};">
+                <div class="mgx-chip mgx-hot" style="color:${step1Done ? '#4ade80' : '#fde047'};">${step1Done ? '✅' : '▶'} WELD BREACHES <b>${D.welds}/4</b></div>
+                <div class="mgx-chip" style="color:${step1Done ? '#fda4af' : '#cbd5e1'};">${step1Done ? '▶' : '⏳'} CARRIER CORES <b>${D.coresDestroyed}/3</b></div>
             </div>`;
 
-            // Live Circular Weld Progress Ring when sealing a breach or prompt when near one!
-            let weldOverlay = '';
+            // Weld progress / prompt chip inside bottom-chips region
+            let weldChip = '';
             if (D.activeWeld) {
                 const pct = Math.round(D.activeWeld.progress * 100);
-                const deg = Math.round(D.activeWeld.progress * 360);
-                weldOverlay = `<div style="position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:36;">
-                    <div style="width:74px;height:74px;border-radius:50%;background:conic-gradient(#22d3ee ${deg}deg, rgba(15,23,42,0.8) 0);display:grid;place-items:center;box-shadow:0 0 24px rgba(34,211,238,0.65);">
-                        <div style="width:56px;height:56px;border-radius:50%;background:#060a16;display:grid;place-items:center;font:900 16px var(--font-mono);color:#67e8f9;">${pct}%</div>
-                    </div>
-                    <div style="padding:3px 10px;border-radius:999px;background:rgba(6,10,22,0.9);border:1px solid #38bdf8;font:900 11px var(--font-ui);letter-spacing:1.4px;color:#fde047;">🔥 SEALING BREACH ${D.activeWeld.id}... ${pct}%</div>
-                </div>`;
+                weldChip = `<div class="mgx-chip mgx-hot">🔥 WELDING BREACH ${D.activeWeld.id} <b>${pct}%</b></div>`;
             } else {
                 for (const br of D.breaches) {
                     if (br.ruptured && P.pos.distanceTo(br.pos) < 5.2) {
-                        weldOverlay = `<div style="position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);padding:6px 14px;border-radius:999px;background:rgba(6,10,22,0.92);border:2px solid #fde047;font:900 12px var(--font-ui);letter-spacing:1.4px;color:#fde047;box-shadow:0 0 18px rgba(250,204,21,0.45);z-index:36;">🔧 HOLD [LMB] OR [E] TO WELD BREACH ${br.id} (+20% O2)</div>`;
+                        weldChip = `<div class="mgx-chip mgx-hot">🔧 HOLD [LMB / E] TO WELD BREACH ${br.id} (+20% O2)</div>`;
                         break;
                     }
                 }
             }
 
-            // Directional HUD Screen-Edge / Radar Pointers with live metre distances
+            // Directional HUD Screen-Edge / Radar Pointers pushed outside safe zone & de-overlapped
             let pointers = '';
             if (cam) {
+                const W = window.innerWidth, H = window.innerHeight;
+                const rawPtrs = [];
                 for (const br of D.breaches) {
-                    if (br.ruptured) pointers += projectEdgePointer(cam, br.pos.clone().add(V(0, 1.5, 0)), `BREACH ${br.id}`, '#f87171');
+                    if (br.ruptured) rawPtrs.push(projectEdgePointer(cam, br.pos.clone().add(V(0, 1.5, 0)), `BREACH ${br.id}`, '#f87171'));
                 }
                 if (D.carrier && !D.carrierDown) {
                     for (const c of D.carrier.cores) {
-                        if (c.tgt.alive) pointers += projectEdgePointer(cam, c.tgt.basePos, c.name, '#fb7185');
+                        if (c.tgt.alive) rawPtrs.push(projectEdgePointer(cam, c.tgt.basePos, c.name, '#fb7185'));
                     }
+                }
+                const placed = [];
+                for (const p of rawPtrs) {
+                    let px = p.x, py = p.y;
+                    for (let tries = 0; tries < 8; tries++) {
+                        const hit = placed.find((q) => Math.abs(q.x - px) < 154 && Math.abs(q.y - py) < 32);
+                        if (!hit) break;
+                        const nextUp = hit.y - 34;
+                        const nextDn = hit.y + 34;
+                        if (py < H * 0.5 && nextUp >= 128) py = nextUp;
+                        else if (nextDn <= H - 120) py = nextDn;
+                        else py = Math.max(128, nextUp);
+                    }
+                    placed.push({ x: px, y: py });
+                    pointers += p.html(px, py);
                 }
             }
 
@@ -37877,7 +38272,7 @@
             if (D.carrier && !D.carrierDown) {
                 const hpSum = D.carrier.cores.reduce((acc, c) => acc + (c.tgt.alive ? c.tgt.hp : 0), 0);
                 const maxSum = D.carrier.cores.reduce((acc, c) => acc + c.maxHp, 0);
-                bossBar = `<div class="fun-panel" style="margin-top:4px;"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>🛸 VOID-CARRIER REACTOR CORES (${coresLeft} LEFT)</span><b>${Math.max(0, Math.round(hpSum))} / ${maxSum}</b></div><div class="fun-bar"><i style="width:${Math.max(0, Math.round(hpSum / maxSum * 100))}%;background:linear-gradient(90deg,#06b6d4,#f43f5e)"></i></div></div></div>`;
+                bossBar = `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>🛸 VOID-CARRIER REACTOR CORES (${coresLeft} LEFT)</span><b>${Math.max(0, Math.round(hpSum))} / ${maxSum}</b></div><div class="fun-bar"><i style="width:${Math.max(0, Math.round(hpSum / maxSum * 100))}%;background:linear-gradient(90deg,#06b6d4,#f43f5e)"></i></div></div></div>`;
             }
 
             return `${objBanner}
@@ -37886,8 +38281,9 @@
                 <div class="mgx-chip">🚀 EVA FUEL <b>${Math.round(D.evaFuel)}%</b></div>
                 <div class="mgx-chip">🔧 SEALED <b>${D.welds}/4</b></div>
                 <div class="mgx-chip">👾 DRONES <b>${D.droneKills}</b></div>
+                ${weldChip}
             </div>
-            ${bossBar}${weldOverlay}${pointers}`;
+            ${bossBar}${pointers}`;
         },
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;
@@ -38193,7 +38589,8 @@
                 B(-32, 10, 0, 2, 20, 64, 'concrete'), B(32, 10, 0, 2, 20, 64, 'concrete'),
                 B(0, 10, -32, 64, 20, 2, 'concrete'), B(0, 10, 32, 64, 20, 2, 'concrete')
             ],
-            spawn: { x: 0, y: 0.2, z: 14, yaw: 0 }
+            spawn: { x: 0, y: 0.2, z: 14, yaw: 0 },
+            bounds: { minX: -30.5, maxX: 30.5, minZ: -30.5, maxZ: 30.5 }
         },
         countdown: 3,
         build(S) {
@@ -39370,13 +39767,14 @@
                 B(0, 8.5, 15.6, 50, 5, 0.8, 'brick'),
                 B(-24.8, 8.5, 12, 0.8, 5, 9, 'brick'),
                 B(24.8, 8.5, 12, 0.8, 5, 9, 'brick'),
-                // Low front crenellations (merlons) player can shoot over & between!
-                B(-13, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(-6.5, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(6.5, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(13, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick')
+                // Low front crenellations (merlons) waist-high so player shoots cleanly over & between!
+                B(-13, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(-6.5, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(6.5, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(13, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick')
             ],
-            spawn: { x: 0, y: 6.15, z: 12.2, yaw: 0 }
+            spawn: { x: 0, y: 6.15, z: 12.2, yaw: 0 },
+            bounds: { minX: -24.0, maxX: 24.0, minZ: 9.2, maxZ: 15.0 }
         },
         countdown: 3,
         build(S) {
@@ -39520,10 +39918,11 @@
             const D = S.data;
             const isEngine = kind === 'ram' || kind === 'tower';
             const isBoss = kind === 'boss';
-            if (!isBoss && D.units.length >= 11) return;
+            if (!isBoss && (D.units.length >= 11 || D.bossSlain)) return;
 
-            const sx = kind === 'ram' ? (Math.random() - 0.5) * 4 : (Math.random() - 0.5) * 32;
-            const pos = V(sx, 0, -42 - Math.random() * 5);
+            const rnd = S.rng || Math.random;
+            const sx = kind === 'ram' ? (rnd() - 0.5) * 4 : (rnd() - 0.5) * 32;
+            const pos = V(sx, 0, -42 - rnd() * 5);
 
             if (isEngine) {
                 const eng = buildSiegeEngine(kind === 'tower');

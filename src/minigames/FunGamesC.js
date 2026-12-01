@@ -172,13 +172,14 @@
         tagline: 'Start Solo! Follow the Compass & Beacon across Crystalia, recruit 3 Allies, Shop, Hunt Elites & slay 3 Bosses!',
         desc: 'An entire explorable Final Fantasy world! Begin alone in Crystalia Village, follow your Horizon Compass & 3D Golden Beacon to speak with Elder Aldric, visit the Weapon/Item Shop & Inn, sprint on Chocobo-speed ([Shift]) across Whispering Woods, Sunscorch Canyon, and Ironhold Citadel to recruit Aria, Vex & Titus, hunt 3 Optional Elites, loot 8 chests, and conquer 3 legendary Bosses with animated 3D spells & Limit Breaks!',
         heroLabel: 'FUN • FULL EXPLORABLE STORY JRPG', duration: 0, stars: [4000, 9000, 15000, 24000],
-        standardWeapon: 'm1911', lockWeapon: true, blockFire: true, hideViewmodel: true, customMusic: true,
+        standardWeapon: 'm1911', lockWeapon: true, blockFire: true, hideViewmodel: true, customMusic: true, hideStats: true,
         weaponNote: 'WASD Explore • [SHIFT] Chocobo Sprint • [E] Talk / Shop / Chests / Elites • [1–6] Battle',
         keys: [['WASD / SHIFT', 'Explore / Chocobo Sprint'], ['E', 'Interact (NPCs / Shop / Chests / Elites / Bosses)'], ['1–6 / MOUSE', 'Command ATB Battles']],
         map: {
             atmosphere: { skyTop: 0x050816, skyBottom: 0x1e3a8a, fogColor: 0x0f172a, fogDensity: 0.0052, sunColor: 0xbfdbfe, sunIntensity: 1.45, sunPos: [20, 60, 20], hemiSky: 0x60a5fa, hemiGround: 0x1e1b4b, hemiIntensity: 0.95 },
             boxes: [B(0, -0.5, -18, 200, 1, 200, 'concrete')],
-            spawn: { x: 0, y: 0, z: 28, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 28, yaw: 0 },
+            bounds: { minX: -72, maxX: 72, minZ: -94, maxZ: 44 }
         },
         build(S) {
             if (BO.MinigameAudio) BO.MinigameAudio.start('ff:explore');
@@ -375,27 +376,33 @@
             const ui = document.createElement('div');
             ui.id = 'ff-rpg-ui'; ui.className = 'ff-shell'; ui.style.display = 'none';
             ui.addEventListener('mousedown', (e) => e.stopPropagation());
-            document.body.appendChild(ui);
+            const dlgHost = document.getElementById('mg-dialogue') || document.getElementById('mg-hud') || document.body;
+            dlgHost.appendChild(ui);
             S.data.ui = ui;
 
             const qh = document.createElement('div');
-            qh.className = 'ff-quest'; document.body.appendChild(qh);
+            qh.className = 'ff-quest';
+            const rightHost = document.getElementById('mg-right-rail') || document.getElementById('mg-hud') || document.body;
+            rightHost.appendChild(qh);
             S.data.questUi = qh;
 
             const comp = document.createElement('div');
             comp.id = 'ff-compass-ui';
-            comp.style.cssText = 'position:fixed;top:74px;left:50%;transform:translateX(-50%);width:min(440px,86vw);height:36px;background:rgba(6,10,24,0.88);border:1px solid rgba(250,204,21,0.5);border-radius:9px;overflow:hidden;pointer-events:none;z-index:26;box-shadow:0 8px 24px rgba(0,0,0,0.55);font-family:var(--font-ui);';
-            document.body.appendChild(comp);
+            comp.className = 'ff-compass';
+            const chipHost = document.getElementById('mg-extra-chips') || document.getElementById('mg-hud') || document.body;
+            chipHost.appendChild(comp);
             S.data.compassUi = comp;
 
             const mapBox = document.createElement('div');
             mapBox.className = 'ff-map';
             mapBox.innerHTML = '<canvas width="148" height="148"></canvas>';
-            document.body.appendChild(mapBox);
+            const leftHost = document.getElementById('mg-left-extra') || document.getElementById('mg-hud') || document.body;
+            leftHost.appendChild(mapBox);
             S.data.mapBox = mapBox; S.data.mapCtx = mapBox.querySelector('canvas').getContext('2d');
             this._updateQuestHUD(S);
             this._drawMiniMap(S);
         },
+        hud(S) { this._updateQuestHUD(S); return ''; },
         _drawMiniMap(S) {
             const g = S.data.mapCtx; if (!g) return;
             const w = 148, h = 148, toXY = (wx, wz) => [w * 0.5 + wx * 0.72, h * 0.62 + wz * 0.72];
@@ -427,6 +434,12 @@
         },
         _updateQuestHUD(S) {
             const D = S.data, qh = D.questUi, comp = D.compassUi;
+            const rHost = document.getElementById('mg-right-rail');
+            if (qh && rHost && qh.parentElement !== rHost) rHost.appendChild(qh);
+            const cHost = document.getElementById('mg-extra-chips');
+            if (comp && cHost && comp.parentElement !== cHost) cHost.appendChild(comp);
+            const lHost = document.getElementById('mg-left-extra');
+            if (D.mapBox && lHost && D.mapBox.parentElement !== lHost) lHost.appendChild(D.mapBox);
             const qt = this._questTarget(S), P = BO.Player;
             const dist = Math.round(P.pos.distanceTo(qt.pos));
             const dirName = this._dirLabel(P.pos, qt.pos);
@@ -444,10 +457,12 @@
             const chestStr = nearChest ? `📦 CHEST RADAR: <b>${Math.round(nearCD)}m ${this._dirLabel(P.pos, nearChest.pos)}</b>` : '📦 ALL CHESTS LOOTED';
             const area = P.pos.z > 10 && Math.abs(P.pos.x) < 16 ? 'CRYSTALIA VILLAGE (SAFE)' : P.pos.x < -18 && P.pos.z > -32 ? 'EMERALD WOODS' : P.pos.x > 18 ? 'SUNSCORCH CANYON' : P.pos.z < -60 ? 'ASTRAL SANCTUM' : 'OVERWORLD WILDS';
             if (qh) {
-                qh.innerHTML = `<small>${area} • ${qt.step}</small><div><b>${esc(qt.title)}</b> (${dist}m ${dirName})</div><div style="margin-top:4px;color:#93c5fd;">PARTY: <b>${D.party.length}/4</b> • GIL: <b>${D.gil}</b> • ${chestStr}</div><div style="margin-top:2px;font-size:10px;color:#fde68a;">HOLD [SHIFT] CHOCOBO SPRINT</div>`;
+                const qHtml = `<small>${area} • ${qt.step}</small><div><b>${esc(qt.title)}</b> (${dist}m ${dirName})</div><div style="margin-top:4px;color:#93c5fd;">PARTY: <b>${D.party.length}/4</b> • GIL: <b>${D.gil}</b> • ${chestStr}</div><div style="margin-top:2px;font-size:10px;color:#fde68a;">HOLD [SHIFT] CHOCOBO SPRINT</div>`;
+                if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(qh, qHtml);
+                else if (qh._ffQ !== qHtml) { qh._ffQ = qHtml; qh.innerHTML = qHtml; }
             }
             if (comp) {
-                comp.style.display = D.mode === 'explore' ? 'block' : 'none';
+                comp.classList.toggle('hidden', D.mode !== 'explore');
                 const heading = -P.yaw;
                 const bearing = Math.atan2(qt.pos.x - P.pos.x, -(qt.pos.z - P.pos.z));
                 const rel = BO.Math.wrapAngle(bearing - heading);
@@ -458,10 +473,12 @@
                     const dr = BO.Math.wrapAngle(ang - heading);
                     if (Math.abs(dr) > fovHalf) return '';
                     const x = (50 + (dr / fovHalf) * 46).toFixed(1);
-                    return `<span style="position:absolute;left:${x}%;top:4px;transform:translateX(-50%);font-size:10px;font-weight:800;color:${lbl === 'N' ? '#facc15' : '#93c5fd'};">${lbl}</span>`;
+                    return `<span style="position:absolute;left:${x}%;top:2px;line-height:13px;transform:translateX(-50%);font-size:9.5px;font-weight:800;color:${lbl === 'N' ? '#facc15' : '#93c5fd'};">${lbl}</span>`;
                 }).join('');
                 const offEdge = rel < -fovHalf ? '◀ ' : rel > fovHalf ? ' ▶' : '';
-                comp.innerHTML = `${ticks}<div style="position:absolute;left:${pct.toFixed(1)}%;bottom:3px;transform:translateX(-50%);font-size:11px;font-weight:900;color:#fde047;text-shadow:0 0 8px #f59e0b;white-space:nowrap;">${offEdge}◆ ${dist}m${offEdge ? '' : ''}</div>`;
+                const cHtml = `${ticks}<div style="position:absolute;left:${pct.toFixed(1)}%;top:21px;line-height:15px;transform:translateX(-50%);font-size:10.5px;font-weight:900;color:#fde047;text-shadow:0 0 8px #f59e0b;white-space:nowrap;">${offEdge}◆ ${dist}m</div>`;
+                if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(comp, cHtml);
+                else if (comp._ffC !== cHtml) { comp._ffC = cHtml; comp.innerHTML = cHtml; }
             }
         },
         onKey(S, code) {
@@ -619,6 +636,9 @@
             if (BO.MinigameAudio) BO.MinigameAudio.start(questTag ? 'ff:boss' : 'ff:battle');
             D.log = questTag ? `⚠ ${D.enemy.name} ENGAGES!` : `Ambush! Wild ${D.enemy.name} blocks the path!`;
             D.ui.style.display = 'block';
+            const dlgHost = document.getElementById('mg-dialogue');
+            if (dlgHost) dlgHost.classList.remove('hidden');
+            if (D.ui && D.ui.parentElement !== dlgHost && dlgHost) dlgHost.appendChild(D.ui);
             this._refreshBattleUI(S);
         },
         _refreshBattleUI(S) {
@@ -821,6 +841,8 @@
             const D = S.data;
             if (D.battleGroup) { S.scene.remove(D.battleGroup); D.battleGroup = null; }
             D.ui.style.display = 'none';
+            const dlgHost = document.getElementById('mg-dialogue');
+            if (dlgHost) dlgHost.classList.add('hidden');
             D.mode = 'explore';
             if (BO.MinigameAudio) BO.MinigameAudio.start('ff:explore');
             this._updateQuestHUD(S);

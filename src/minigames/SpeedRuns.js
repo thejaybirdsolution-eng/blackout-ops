@@ -284,7 +284,8 @@
             skybox: 'skybox-night.png',
             atmosphere: { skyTop: 0x090d1f, skyBottom: 0x312e81, fogColor: 0x0f172a, fogDensity: 0.0052, sunColor: 0x38bdf8, sunIntensity: 1.25, sunPos: [26, 48, -40], hemiSky: 0x67e8f9, hemiGround: 0x1e293b, hemiIntensity: 0.92, moon: true },
             boxes: [B(0, -0.5, -75, 60, 1, 190, 'concrete')],
-            spawn: { x: 0, y: 0, z: 2, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 2, yaw: 0 },
+            bounds: { minX: -11.5, maxX: 11.5, minZ: -159.5, maxZ: 5.5 }
         },
         build(S) {
             if (BO.Assets && BO.Assets.applySkybox) BO.Assets.applySkybox(S.scene, 'skybox-night.png');
@@ -606,7 +607,8 @@
             atmosphere: { skyTop: 0x0c4a6e, skyBottom: 0xbbf7d0, fogColor: 0xa7c4a0, fogDensity: 0.005, sunColor: 0xfff7d6, sunIntensity: 1.5, sunPos: [-40, 60, 20], hemiSky: 0xd9f99d, hemiGround: 0x365314, hemiIntensity: 0.85 },
             skybox: 'skybox-morning.png',
             boxes: [B(0, -0.5, 0, 200, 1, 200, 'grass')],
-            spawn: { x: 0, y: 0, z: 25, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 25, yaw: 0 },
+            bounds: { minX: -96, maxX: 96, minZ: -96, maxZ: 96 }
         },
         build(S) {
             K.groundPlane(S, 200, 0x3f6212, 0.002);

@@ -16701,6 +16701,48 @@
                                 ]
                         }
                 ]
+        },
+        {
+                "id": 202,
+                "hash": "mg-hud-bounds-a1",
+                "date": "Nov 28, 2026",
+                "fullDate": "November 28, 2026",
+                "time": "10:45 PM ET",
+                "dayKey": "2026-11-28",
+                "title": "Minigame HUD Layout System, Intro Choreography & Play-Space Bounds",
+                "major": true,
+                "tags": [
+                        "minigames",
+                        "engine"
+                ],
+                "blocks": [
+                        {
+                                "type": "p",
+                                "text": "Rebuilt the in-game minigame HUD into structured screen regions with a protected center aiming zone, added smooth banner and countdown choreography, and enforced data-driven play-space boundaries across all 63 courses."
+                        },
+                        {
+                                "type": "p",
+                                "text": "Cleaner Aiming & Course Overlays:"
+                        },
+                        {
+                                "type": "ul",
+                                "items": [
+                                        "Moved ability bars, speed-run chips, and arcade counters into a compact bottom-center strip above the weapon panel so nothing enters the central aiming area across all 63 minigames.",
+                                        "Added a sliding right-hand ticket rail for Hell's Combat Kitchen orders, moved Contracts' briefing dossier into a collapsible corner card, moved Final Fantasy RPG's dialogue, minimap, compass, and quest card into dedicated HUD regions, and kept Orbital Breach's hull-breach pointers pushed cleanly outside the crosshair zone."
+                                ]
+                        },
+                        {
+                                "type": "p",
+                                "text": "Smooth Intros & Solid Play-Space Edges:"
+                        },
+                        {
+                                "type": "ul",
+                                "items": [
+                                        "Course title banners now glide in for 1.4 seconds before the 3-2-1 countdown begins, 'GO!' scales and fades smoothly over 0.7 seconds, and notification toasts wait in a clean queue until intros finish.",
+                                        "Added authored map boundaries and fall-reset rules across open courses (plus a floor-impact collision fix so high-speed drops in Abyssal Trench Exo-Suit stay inside the arena) with a 1-second 'RETURN TO THE COURSE' warning and 4-second automatic safe-spot return."
+                                ]
+                        }
+                ]
         }
 ]
     };
@@ -35623,8 +35665,8 @@ diffuseColor.rgb *= mix(0.62, 1.24, vBladeH);`);
             return false;
         }
 
-        resolveHorizontal(pos, radius, height, isPlayer = false) {
-            const footStep = pos.y + 0.45;
+        resolveHorizontal(pos, radius, height, isPlayer = false, prevY = pos.y) {
+            const footStep = Math.max(pos.y, prevY) + 0.45;
             const topY = pos.y + height - 0.05;
             // Sealed spaces (dungeons, the arena) are built far beyond the map edge and reached only by teleport.
             const offMap = this.large && (Math.abs(pos.x) > this.terrain.maxX + 200 || Math.abs(pos.z) > this.terrain.maxZ + 200);
@@ -37367,7 +37409,7 @@ diffuseColor.rgb *= mix(0.62, 1.24, vBladeH);`);
                 if (BO.World.resolveCeiling(this.pos, prevY, this.radius * sizeScale, activeH) && this.vel.y > 0) {
                     this.vel.y = 0;
                 }
-                BO.World.resolveHorizontal(this.pos, this.radius * sizeScale, activeH, true);
+                BO.World.resolveHorizontal(this.pos, this.radius * sizeScale, activeH, true, prevY);
             }
 
             const floorY = BO.World.getGroundHeight(this.pos.x, this.pos.z, this.pos.y);

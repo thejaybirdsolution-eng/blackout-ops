@@ -255,7 +255,8 @@
                 B(-32, 10, 0, 2, 20, 64, 'concrete'), B(32, 10, 0, 2, 20, 64, 'concrete'),
                 B(0, 10, -32, 64, 20, 2, 'concrete'), B(0, 10, 32, 64, 20, 2, 'concrete')
             ],
-            spawn: { x: 0, y: 0.2, z: 14, yaw: 0 }
+            spawn: { x: 0, y: 0.2, z: 14, yaw: 0 },
+            bounds: { minX: -30.5, maxX: 30.5, minZ: -30.5, maxZ: 30.5 }
         },
         countdown: 3,
         build(S) {
@@ -1432,13 +1433,14 @@
                 B(0, 8.5, 15.6, 50, 5, 0.8, 'brick'),
                 B(-24.8, 8.5, 12, 0.8, 5, 9, 'brick'),
                 B(24.8, 8.5, 12, 0.8, 5, 9, 'brick'),
-                // Low front crenellations (merlons) player can shoot over & between!
-                B(-13, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(-6.5, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(6.5, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick'),
-                B(13, 6.65, 8.95, 2.2, 1.3, 0.6, 'brick')
+                // Low front crenellations (merlons) waist-high so player shoots cleanly over & between!
+                B(-13, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(-6.5, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(6.5, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick'),
+                B(13, 6.50, 8.95, 2.2, 1.0, 0.6, 'brick')
             ],
-            spawn: { x: 0, y: 6.15, z: 12.2, yaw: 0 }
+            spawn: { x: 0, y: 6.15, z: 12.2, yaw: 0 },
+            bounds: { minX: -24.0, maxX: 24.0, minZ: 9.2, maxZ: 15.0 }
         },
         countdown: 3,
         build(S) {
@@ -1582,10 +1584,11 @@
             const D = S.data;
             const isEngine = kind === 'ram' || kind === 'tower';
             const isBoss = kind === 'boss';
-            if (!isBoss && D.units.length >= 11) return;
+            if (!isBoss && (D.units.length >= 11 || D.bossSlain)) return;
 
-            const sx = kind === 'ram' ? (Math.random() - 0.5) * 4 : (Math.random() - 0.5) * 32;
-            const pos = V(sx, 0, -42 - Math.random() * 5);
+            const rnd = S.rng || Math.random;
+            const sx = kind === 'ram' ? (rnd() - 0.5) * 4 : (rnd() - 0.5) * 32;
+            const pos = V(sx, 0, -42 - rnd() * 5);
 
             if (isEngine) {
                 const eng = buildSiegeEngine(kind === 'tower');

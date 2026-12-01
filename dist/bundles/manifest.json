@@ -17,10 +17,10 @@
     "core": {
       "name": "core",
       "path": "dist/bundles/core.bundle.js",
-      "hash": "21e4a87e97",
+      "hash": "117ddb5b41",
       "fileCount": 78,
-      "rawBytes": 3404389,
-      "gzipBytes": 765768,
+      "rawBytes": 3407183,
+      "gzipBytes": 766466,
       "files": [
         "src/core/Namespace.js",
         "src/graphics/AssetLoader.js",
@@ -245,10 +245,10 @@
     "minigames": {
       "name": "minigames",
       "path": "dist/bundles/minigames.bundle.js",
-      "hash": "5afd5462ca",
+      "hash": "00bbbc9187",
       "fileCount": 42,
-      "rawBytes": 2485203,
-      "gzipBytes": 647014,
+      "rawBytes": 2504221,
+      "gzipBytes": 651455,
       "files": [
         "src/minigames/MinigameHelpers.js",
         "src/minigames/MinigameCore.js",

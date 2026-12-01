@@ -490,7 +490,7 @@
         hud(S) {
             const me = S.data.balls[0];
             const pc = me.punchCd, dc = me.dashCd;
-            const ring = (cd, max, label, key) => `<div class="mgx-cd ${cd <= 0 ? 'ready' : ''}"><div class="mgx-cd-fill" style="height:${((1 - cd / max) * 100).toFixed(0)}%"></div><b>${label}</b><small>${cd > 0 ? cd.toFixed(1) + 's' : key}</small></div>`;
+            const ring = (cd, max, label, key) => `<div class="mgx-cd ${cd <= 0 ? 'ready' : ''}" style="--cd-pct:${((1 - cd / max) * 100).toFixed(0)}%"><b>${label}</b><small>${cd > 0 ? cd.toFixed(1) + 's' : key}</small></div>`;
             return `<div class="mgx-brawl"><div class="mgx-chip">BALLS LEFT <b>${S.data.alive}</b></div><div class="mgx-chip">KNOCKOUTS <b>${S.data.kos}</b></div>${S.data.platR < PLAT_R - 0.2 ? '<div class="mgx-chip mgx-bad">PLATFORM SHRINKING</div>' : ''}</div>
                 <div class="mgx-cds">${ring(pc, PUNCH_CD, 'PUNCH', 'LMB')}${ring(dc, DASH_CD, 'DASH', 'RMB')}</div>`;
         },
@@ -1179,7 +1179,7 @@
         }
         if (D.carSign) D.carSign.visible = !!c.escape;
         D.phase = 'brief';
-        D.briefT = 5.5;
+        D.briefT = 2.5;
         D.panic = 0;
         D.intelCd = 0;
         D.missionShots = S.shots;
@@ -1385,7 +1385,8 @@
             S.add(car);
             contractStart(S);
         },
-        dispose() {
+        dispose(S, lib) {
+            if (lib && lib.hud) lib.hud.removeChip('contracts-dossier');
             if (BO.MinigameAudio) BO.MinigameAudio.stop();
             if (BO.Assets && BO.Assets.stopMusicClips) BO.Assets.stopMusicClips(0.25);
         },
@@ -1469,18 +1470,20 @@
             }
             return true;
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data;
             const c = CONTRACTS[D.mission];
             const sw = (c.swatches || []).map((h) => `<i style="background:#${h.toString(16).padStart(6, '0')}"></i>`).join('');
             const left = D.phase === 'live' ? Math.max(0, c.time - (S.t - D.liveAt)) : c.time;
-            const card = `<div class="mgx-dossier ${D.phase === 'brief' ? 'big' : ''}"><small>CONTRACT ${D.mission + 1} / ${CONTRACTS.length}</small><h3>${esc(c.name.toUpperCase())}</h3>
+            const isBrief = D.phase === 'brief';
+            const card = `<div class="mgx-dossier ${isBrief ? '' : 'compact'}"><small>CONTRACT ${D.mission + 1} / ${CONTRACTS.length}</small><h3>${esc(c.name.toUpperCase())}</h3>
                 <ul>${c.brief.map((b) => `<li>${b}</li>`).join('')}</ul><div class="mgx-sw">${sw}</div>
-                ${D.phase === 'brief' ? `<div class="mgx-brief-go">STARTS IN ${Math.ceil(D.briefT)} • [SPACE] READY</div><em>Shoot only the mark. A civilian casualty ends the run.</em>` : ''}</div>`;
+                ${isBrief ? `<div class="mgx-brief-go">STARTS IN ${Math.ceil(D.briefT)} • [SPACE] READY</div><em>Shoot only the mark. Civilian hit ends the run.</em>` : ''}</div>`;
+            if (lib && lib.hud) lib.hud.chip('contracts-dossier', card, { region: 'right' });
             const timer = D.phase === 'live' ? `<div class="mgx-chip ${left < 10 ? 'mgx-bad' : ''}">CONTRACT TIME <b>${left.toFixed(left < 10 ? 1 : 0)}</b></div>` : '';
             const intel = D.phase === 'live' ? `<div class="mgx-chip ${(D.intelCd || 0) <= 0 ? 'mgx-hot' : ''}">INTEL [Q] <b>${(D.intelCd || 0) <= 0 ? 'READY' : D.intelCd.toFixed(0) + 's'}</b></div>` : '';
             const fail = D.phase === 'failed' ? `<div class="mgx-chip mgx-bad">${esc(D.failWhy || '')}</div>` : '';
-            return card + `<div class="mgx-contract-row">${timer}${intel}${fail}<div class="mgx-chip">COMPLETED <b>${D.completed}</b></div></div>`;
+            return `<div class="mgx-contract-row">${timer}${intel}${fail}<div class="mgx-chip">COMPLETED <b>${D.completed}</b></div></div>`;
         },
         scoreText(S) { return Math.round(S.displayScore).toLocaleString(); },
         result(S) {

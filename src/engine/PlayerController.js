@@ -1287,7 +1287,7 @@
                 if (BO.World.resolveCeiling(this.pos, prevY, this.radius * sizeScale, activeH) && this.vel.y > 0) {
                     this.vel.y = 0;
                 }
-                BO.World.resolveHorizontal(this.pos, this.radius * sizeScale, activeH, true);
+                BO.World.resolveHorizontal(this.pos, this.radius * sizeScale, activeH, true, prevY);
             }
 
             const floorY = BO.World.getGroundHeight(this.pos.x, this.pos.z, this.pos.y);

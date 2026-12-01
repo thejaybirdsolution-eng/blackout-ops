@@ -65,7 +65,8 @@
             atmosphere: { skyTop: 0x070b14, skyBottom: 0x261447, fogColor: 0x161430, fogDensity: 0.0085, sunColor: 0xc084fc, sunIntensity: 1.1, sunPos: [20, 48, 22], hemiSky: 0x7e22ce, hemiGround: 0x1c1917, hemiIntensity: 0.95 },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -10, 110, 1, 110, 'asphalt')],
-            spawn: { x: 0, y: 0, z: 18, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 18, yaw: 0 },
+            bounds: { minX: -32, maxX: 32, minZ: -42, maxZ: 26 }
         },
         build(S) {
             const CS = BO.CourseScenery;
@@ -644,16 +645,16 @@
             const siege = D.siege;
             const evoNames = ['', 'STAGE 1 ALPHA', 'STAGE 2 TYRANT', 'STAGE 3 APEX'];
             const wardenPct = Math.max(0, Math.ceil((100 * siege.hp) / siege.maxHp));
-            const mission = !siege.gateOpen ? 'BREACH • Shatter both green pressure locks' : siege.awake ? (siege.attack === 'recover' ? 'WARDEN CORE EXPOSED • STRIKE NOW!' : (siege.phase2 ? 'WARDEN OVERCLOCKED • ' : 'WARDEN ONLINE • ') + siege.attack.toUpperCase()) : 'INNER YARD • Eliminate defenders & turrets';
+            const mission = !siege.gateOpen ? 'BREACH PRESSURE LOCKS' : siege.awake ? (siege.attack === 'recover' ? 'WARDEN EXPOSED • STRIKE NOW!' : (siege.phase2 ? 'WARDEN OVERCLOCKED • ' : 'WARDEN • ') + siege.attack.toUpperCase()) : 'INNER YARD • CLEAR DEFENDERS';
             const wardenBar = siege.awake && siege.hp > 0 ? `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>BASTION WARDEN ${siege.phase2 ? '• PHASE 2' : ''} ${siege.attack === 'recover' ? '• EXPOSED 1.9x' : ''}</span><b>${siege.hp} / ${siege.maxHp} (${wardenPct}%)</b></div><div class="fun-bar"><i style="width:${wardenPct}%;background:${siege.attack === 'recover' ? 'linear-gradient(90deg,#84cc16,#fde047)' : siege.phase2 ? 'linear-gradient(90deg,#0284c7,#38bdf8)' : 'linear-gradient(90deg,#ea580c,#fbbf24)'}"></i></div></div></div>` : '';
-            return `<div class="course-console siege-console"><strong>${mission}</strong><span><b>${evoNames[siege.evoStage || 1]}</b> (${siege.biomass} BIO)</span><span>[C] POUNCE <b>${siege.pounceCd > 0 ? siege.pounceCd.toFixed(1) + 's' : 'READY'}</b></span><span>[F] RUPTURE <b>${siege.slamCd > 0 ? siege.slamCd.toFixed(1) + 's' : 'READY'}</b></span><span>HORDE <b>${D.allies.filter((a) => a.alive).length}</b></span></div>${wardenBar}<div class="fun-panel"><div class="mgx-chip">DEFENDERS <b>${D.humansLeft} / 4</b></div><div class="mgx-chip">TURRETS <b>${siege.turrets.filter((t) => t.alive).length}/2</b></div><div class="mgx-chip">NESTS <b>${D.nests.filter((n) => n.captured).length}/2</b></div><div class="mgx-chip">${rooting ? 'ROOTING ' + Math.floor(rooting.fill / 3 * 100) + '%' : D.mark ? 'MARKED ' + Math.ceil(D.markTime) + 's' : '[E] MARK / RALLY'}</div></div>
+            return `<div class="course-console siege-console"><strong>${mission}</strong><span><b>${evoNames[siege.evoStage || 1]}</b> (${siege.biomass})</span><span>DEFENDERS <b>${D.humansLeft}/4</b></span><span>NESTS <b>${D.nests.filter((n) => n.captured).length}/2</b></span><span>HORDE <b>${D.allies.filter((a) => a.alive).length}</b></span><span>${rooting ? 'ROOTING ' + Math.floor(rooting.fill / 3 * 100) + '%' : '[C] POUNCE / [F] RUPTURE / [E] MARK'}</span></div>${wardenBar}
                 <div class="fun-skills">
-                    ${sk('LMB', siege.evoStage >= 2 ? 'TRIPLE ACID' : 'ACID', D.cdAcid, 'READY')}
-                    ${sk('RMB/V', siege.evoStage >= 3 ? 'APEX CLAWS' : 'CLAWS', D.cdMelee, 'READY')}
-                    ${sk('1', '5 ZOMBIES', D.cd5, 'SPAWN')}
-                    ${sk('2', 'UNCOMMON', D.cdUnc, 'SPAWN')}
-                    ${sk('3', '+50% SPD', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'FRENZY')}
-                    <div class="fun-sk ${D.ult >= 100 ? 'ready' : ''}"><b>[4/Q] EPIC BOSS</b><small>${D.ult >= 100 ? 'SUMMON!' : Math.floor(D.ult) + '%'}</small></div>
+                    ${sk('LMB', siege.evoStage >= 2 ? '3× ACID' : 'ACID', D.cdAcid, 'READY')}
+                    ${sk('RMB/V', siege.evoStage >= 3 ? 'APEX CLAW' : 'CLAW', D.cdMelee, 'READY')}
+                    ${sk('1', '5 ZOMBIES', D.cd5, 'READY')}
+                    ${sk('2', 'UNCOMMON', D.cdUnc, 'READY')}
+                    ${sk('3', 'FRENZY', D.cdSpd, D.spdActive > 0 ? 'ACTIVE!' : 'READY')}
+                    ${sk('4/Q', 'BOSS', D.ult >= 100 ? 0 : 1, D.ult >= 100 ? 'READY!' : Math.floor(D.ult) + '%')}
                 </div>`;
         },
         qaBot(S, L, ctx) {

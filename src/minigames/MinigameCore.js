@@ -673,8 +673,18 @@
             this.hubOpts = { weapon: 'standard', difficulty: 'veteran', variant: 'gauntlet' };
             this.lib = {
                 B, BMM, Ease, SFX, mulberry32, signTex, canvasTex, std, basic, HIDDEN_MAT, Target, clamp01, TAU, esc,
-                loadTex, pbrMat, loadSkyboxTex, applySkybox, loadGLB, placeGLB, placeGLBInstanced
+                loadTex, pbrMat, loadSkyboxTex, applySkybox, loadGLB, placeGLB, placeGLBInstanced,
+                hud: {
+                    chip: (id, html, opts) => this.setHudChip(id, html, opts),
+                    removeChip: (id) => this.removeHudChip(id),
+                    clearChips: (region) => this.clearHudChips(region),
+                    safeZone: () => this.getSafeZone(),
+                    reapplyBounds: () => this._applyMapBounds(this.session, this.def)
+                }
             };
+            this._chips = new Map();
+            this._toastQueue = [];
+            this._bannerT = 0;
         }
 
         register(def) {
@@ -775,6 +785,7 @@
 
             const S = new Session(this, def, scene, this.opts);
             this.session = S;
+            this._buildHud();
             BO.MinigameFeel?.onStart(def);
             if (def.build) def.build(S, this.lib);
             if (def.schedule) {
@@ -783,6 +794,11 @@
             }
             if (def.rail) BO.Player.rideState = { kind: 'minigame', pos: BO.Player.pos.clone(), roll: 0, pitch: 0, eye: def.eyeHeight || 1.6 };
             if (def.start) def.start(S, this.lib);
+            this._applyMapBounds(S, def);
+            S._lastSafePos = BO.Player.pos.clone();
+            S._oobTimer = 0;
+            S.falls = S.falls || 0;
+            this._initFirstLook(S, def);
             // Bullets ray-test against world matrices; make sure freshly built props are placed before frame one.
             scene.updateMatrixWorld(true);
 
@@ -792,16 +808,16 @@
                 || !!(S.data && S.data.noCountdown);
             this._lastBeep = 4;
             this.finishTimer = 0;
-            this._buildHud();
+            this._toastQueue = [];
             if (def.customMusic) { if (BO.Sound.stopMusic) BO.Sound.stopMusic(); }
             else BO.Sound.startMusic('zombies');
-            BO.Events.emit('hud:banner', { title: def.name.toUpperCase(), sub: def.tagline || '', color: def.accent || '#f5a623' });
+            this._showBanner(def.name.toUpperCase(), def.tagline || '', def.accent || '#f5a623');
             if (skipCd || (def.countdown !== undefined && def.countdown <= 0)) {
                 this.state = 'running';
                 this.countdown = 0;
-                this._showCountdown('GO!');
+                this._showGo();
                 SFX.beep(true);
-                if (def.onGo) def.onGo(S, this.lib);
+                if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
             } else {
                 this.state = 'countdown';
                 this.countdown = def.countdown ?? 3.0;
@@ -1075,24 +1091,29 @@
 
             if (this.pendingShot) this._resolvePendingShot();
 
+            this._updateFirstLook(S, P, dt);
+            this._updateBounds(S, def, P, dt);
+
             if (this.state === 'countdown') {
-                this.countdown -= dt;
-                const n = Math.ceil(this.countdown);
-                if (n !== this._lastBeep && n >= 0) {
-                    this._lastBeep = n;
-                    if (n > 0) {
-                        SFX.beep(false);
-                        this._showCountdown(String(n));
-                        if (n >= 1 && n <= 3 && BO.Assets) BO.Assets.playClip(`audio/voice/Voiceover Pack (Kenney)/Male/${n}.ogg`, { volume: 0.78 });
-                    } else {
-                        SFX.beep(true);
-                        this._showCountdown('GO!');
-                        if (BO.Assets) BO.Assets.playClip('audio/voice/Voiceover Pack (Kenney)/Male/go.ogg', { volume: 0.84 });
+                if (this._bannerT <= 0) {
+                    this.countdown -= dt;
+                    const n = Math.ceil(this.countdown);
+                    if (n !== this._lastBeep && n >= 0) {
+                        this._lastBeep = n;
+                        if (n > 0) {
+                            SFX.beep(false);
+                            this._showCountdown(String(n));
+                            if (n >= 1 && n <= 3 && BO.Assets) BO.Assets.playClip(`audio/voice/Voiceover Pack (Kenney)/Male/${n}.ogg`, { volume: 0.78 });
+                        } else {
+                            SFX.beep(true);
+                            this._showGo();
+                            if (BO.Assets) BO.Assets.playClip('audio/voice/Voiceover Pack (Kenney)/Male/go.ogg', { volume: 0.84 });
+                        }
                     }
-                }
-                if (this.countdown <= 0) {
-                    this.state = 'running';
-                    if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
+                    if (this.countdown <= 0) {
+                        this.state = 'running';
+                        if (def.onGo) this._guard('onGo', def.onGo, def, S, this.lib);
+                    }
                 }
             } else if (this.state === 'running') {
                 S.t += dt;
@@ -1172,24 +1193,31 @@
                 document.getElementById('hud-layer').appendChild(el);
             }
             const def = this.def;
-            el.className = 'mg-hud mg-cat-' + def.cat;
+            const hideStats = !!(def.hideStats || (def.hud && def.hud.hideStats) || (def.hudOpts && def.hudOpts.hideStats));
+            el.className = 'mg-hud mg-cat-' + def.cat + (hideStats ? ' mg-hide-stats' : '');
             el.style.setProperty('--mg-accent', def.accent || '#f5a623');
             el.innerHTML = `
                 <div class="mg-top">
-                    <div class="mg-course"><span class="mg-ico">${def.icon || '🎯'}</span><div><b>${esc(def.name)}</b><small>${esc(def.hudSub || def.tagline || '')}</small></div></div>
-                    <div class="mg-clock"><div class="mg-clock-val" id="mg-clock">--</div><div class="mg-clock-bar"><i id="mg-clock-fill"></i></div></div>
-                    <div class="mg-scorebox"><small id="mg-score-lbl">SCORE</small><div id="mg-score">0</div></div>
+                    <div class="mg-course mg-region-top-left"><span class="mg-ico">${def.icon || '🎯'}</span><div><b>${esc(def.name)}</b><small>${esc(def.hudSub || def.tagline || '')}</small></div></div>
+                    <div class="mg-clock mg-region-top-centre"><div class="mg-clock-val" id="mg-clock">--</div><div class="mg-clock-bar"><i id="mg-clock-fill"></i></div></div>
+                    <div class="mg-scorebox mg-region-top-right"><small id="mg-score-lbl">SCORE</small><div id="mg-score">0</div></div>
                 </div>
-                <div class="mg-side">
+                <div class="mg-side mg-region-left-rail">
                     <div class="mg-combo" id="mg-combo"><div class="mg-combo-mult" id="mg-combo-mult">x1</div><div class="mg-combo-sub"><span id="mg-combo-n">0</span> STREAK</div><div class="mg-combo-bar"><i id="mg-combo-fill"></i></div></div>
                     <div class="mg-stat-row"><span>ACCURACY</span><b id="mg-acc">—</b></div>
                     <div class="mg-stat-row"><span>TARGETS</span><b id="mg-tg">0</b></div>
                     <div class="mg-stat-row" id="mg-intensity-row"><span>INTENSITY</span><div class="mg-intensity"><i id="mg-intensity"></i></div></div>
+                    <div class="mg-region-left-extra" id="mg-left-extra"></div>
                 </div>
-                <div class="mg-extra" id="mg-extra"></div>
+                <div class="mg-region-right-rail" id="mg-right-rail"></div>
+                <div class="mg-extra mg-region-bottom-chips" id="mg-extra"><div class="mg-extra-legacy" id="mg-extra-legacy"></div><div class="mg-extra-chips" id="mg-extra-chips"></div></div>
+                <div class="mg-region-bottom-dialogue hidden" id="mg-dialogue"></div>
+                <div class="mg-region-banner hidden" id="mg-banner"><b id="mg-banner-title"></b><small id="mg-banner-sub"></small></div>
                 <img class="mg-reticle hidden" id="mg-reticle" alt="">
-                <div class="mg-count hidden" id="mg-count"></div>
-                <div class="mg-toast hidden" id="mg-toast"></div>
+                <div class="mg-count mg-region-centre hidden" id="mg-count"></div>
+                <div class="mg-toast mg-region-toast-lane hidden" id="mg-toast"></div>
+                <div class="mg-bounds-vig" id="mg-bounds-vig"></div>
+                <div class="mg-bounds-warn hidden" id="mg-bounds-warn">RETURN TO THE COURSE</div>
                 <div class="mg-flash" id="mg-flash"></div>
                 <div class="mg-popups" id="mg-popups"></div>`;
             const retPath = def.reticle || (
@@ -1211,19 +1239,25 @@
                 document.body.classList.remove('mg-custom-reticle');
             }
             el.classList.remove('hidden');
+            this._chips.clear();
             this.hud = {
                 root: el,
                 clock: el.querySelector('#mg-clock'), clockFill: el.querySelector('#mg-clock-fill'),
                 score: el.querySelector('#mg-score'), scoreLbl: el.querySelector('#mg-score-lbl'),
                 combo: el.querySelector('#mg-combo'), comboMult: el.querySelector('#mg-combo-mult'), comboN: el.querySelector('#mg-combo-n'), comboFill: el.querySelector('#mg-combo-fill'),
                 acc: el.querySelector('#mg-acc'), tg: el.querySelector('#mg-tg'), intensity: el.querySelector('#mg-intensity'),
-                extra: el.querySelector('#mg-extra'), reticle: retEl, hasReticle: !!retPath,
+                extra: el.querySelector('#mg-extra'), extraLegacy: el.querySelector('#mg-extra-legacy'), extraChips: el.querySelector('#mg-extra-chips'),
+                rightRail: el.querySelector('#mg-right-rail'), leftExtra: el.querySelector('#mg-left-extra'), dialogue: el.querySelector('#mg-dialogue'),
+                banner: el.querySelector('#mg-banner'), bannerTitle: el.querySelector('#mg-banner-title'), bannerSub: el.querySelector('#mg-banner-sub'),
+                boundsVig: el.querySelector('#mg-bounds-vig'), boundsWarn: el.querySelector('#mg-bounds-warn'),
+                reticle: retEl, hasReticle: !!retPath,
                 count: el.querySelector('#mg-count'), toast: el.querySelector('#mg-toast'),
                 flash: el.querySelector('#mg-flash'), popups: el.querySelector('#mg-popups')
             };
             this.popups = [];
             this._toastT = 0;
             this._countT = 0;
+            this._bannerT = 0;
             document.body.classList.add('mg-playing');
             if (def.cat === 'boss') this.hud.scoreLbl.textContent = 'BOSSES';
             if (def.resultTargets === false) {
@@ -1236,8 +1270,78 @@
             const el = document.getElementById('mg-hud');
             if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
             document.body.classList.remove('mg-playing', 'mg-custom-reticle');
+            this._chips.clear();
+            this._toastQueue = [];
+            this._bannerT = 0;
             this.hud = null;
             this.popups = [];
+        }
+
+        _regionEl(region) {
+            if (!this.hud) return null;
+            if (region === 'right') return this.hud.rightRail;
+            if (region === 'dialogue') return this.hud.dialogue;
+            if (region === 'left') return this.hud.leftExtra;
+            return this.hud.extraChips;
+        }
+
+        /** Create or update a chip element inside a named HUD region using gated HTML writes. */
+        setHudChip(id, html, opts = {}) {
+            if (!this.hud || !id) return null;
+            const region = opts.region || 'chips';
+            const container = this._regionEl(region);
+            if (!container) return null;
+            let entry = this._chips.get(id);
+            if (!entry || entry.region !== region || entry.el.parentElement !== container) {
+                if (entry && entry.el) entry.el.remove();
+                const node = document.createElement('div');
+                node.dataset.chipId = id;
+                container.appendChild(node);
+                entry = { el: node, region };
+                this._chips.set(id, entry);
+            }
+            const cls = opts.className || '';
+            if (entry.el.className !== cls) entry.el.className = cls;
+            if (opts.order !== undefined && entry.el.style.order !== String(opts.order)) entry.el.style.order = String(opts.order);
+            if (region === 'dialogue') container.classList.remove('hidden');
+            if (BO.HUD && BO.HUD.setHtml) BO.HUD.setHtml(entry.el, html || '');
+            else if (entry.el.innerHTML !== (html || '')) entry.el.innerHTML = html || '';
+            return entry.el;
+        }
+
+        removeHudChip(id) {
+            const entry = this._chips.get(id);
+            if (!entry) return;
+            const container = this._regionEl(entry.region);
+            if (entry.el) entry.el.remove();
+            this._chips.delete(id);
+            if (entry.region === 'dialogue' && container && container.children.length === 0) container.classList.add('hidden');
+        }
+
+        clearHudChips(region) {
+            for (const [id, entry] of [...this._chips.entries()]) {
+                if (!region || entry.region === region) this.removeHudChip(id);
+            }
+        }
+
+        /** Measure the CSS-variable central crosshair safe zone in viewport pixels. */
+        getSafeZone() {
+            const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+            const cs = this.hud && this.hud.root ? getComputedStyle(this.hud.root) : null;
+            const parsePct = (val, total, fb) => {
+                if (!val) return fb;
+                const s = val.trim();
+                const n = parseFloat(s);
+                if (!Number.isFinite(n)) return fb;
+                if (s.endsWith('vw')) return (n / 100) * vw;
+                if (s.endsWith('vh')) return (n / 100) * vh;
+                return n;
+            };
+            const left = cs ? parsePct(cs.getPropertyValue('--mg-safe-left'), vw, vw * 0.35) : vw * 0.35;
+            const top = cs ? parsePct(cs.getPropertyValue('--mg-safe-top'), vh, vh * 0.35) : vh * 0.35;
+            const width = cs ? parsePct(cs.getPropertyValue('--mg-safe-width'), vw, vw * 0.30) : vw * 0.30;
+            const height = cs ? parsePct(cs.getPropertyValue('--mg-safe-height'), vh, vh * 0.30) : vh * 0.30;
+            return { left, top, right: left + width, bottom: top + height, width, height };
         }
 
         _updateHud(dt) {
@@ -1245,6 +1349,11 @@
             const S = this.session;
             if (!h || !S) return;
             const def = this.def;
+            const H = BO.HUD;
+            const setText = H && H.setText ? (el, v) => H.setText(el, v) : (el, v) => { const s = String(v); if (el && el.textContent !== s) el.textContent = s; };
+            const setHtml = H && H.setHtml ? (el, v) => H.setHtml(el, v) : (el, v) => { if (el && el._mgHtml !== v) { el._mgHtml = v; el.innerHTML = v; } };
+            const setStyle = H && H.setStyle ? (el, p, v) => H.setStyle(el, p, v) : (el, p, v) => { if (el && el.style[p] !== v) el.style[p] = v; };
+
             if (h.reticle && h.hasReticle) {
                 const P = BO.Player;
                 const w = P && P.activeWeapon;
@@ -1255,34 +1364,78 @@
                     const spd = Math.hypot(P.vel.x, P.vel.z);
                     const spread = (w && w.stats ? w.stats.hipSpread * 8 : 0) + spd * 0.04 + (P.recoilPitch || 0) * 1.6;
                     const sc = Math.min(1.65, 1.0 + spread * 0.25);
-                    h.reticle.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(2)})`;
+                    setStyle(h.reticle, 'transform', `translate(-50%, -50%) scale(${sc.toFixed(2)})`);
                 }
             }
             if (S.duration) {
-                const rem = this.state === 'countdown' ? S.duration : Math.max(0, S.duration - S.t);
-                h.clock.textContent = rem.toFixed(rem < 10 ? 1 : 0);
+                const rem = (this.state === 'countdown' || this.state === 'banner') ? S.duration : Math.max(0, S.duration - S.t);
+                setText(h.clock, rem.toFixed(rem < 10 ? 1 : 0));
                 h.clock.classList.toggle('mg-clock-low', rem < 10 && this.state === 'running');
-                h.clockFill.style.width = (rem / S.duration * 100).toFixed(1) + '%';
+                setStyle(h.clockFill, 'width', (rem / S.duration * 100).toFixed(1) + '%');
             } else {
-                h.clock.textContent = BO.Math.formatTime(S.t);
-                h.clockFill.style.width = '100%';
+                setText(h.clock, BO.Math.formatTime(S.t));
+                setStyle(h.clockFill, 'width', '100%');
             }
-            h.score.textContent = def.scoreText ? def.scoreText(S) : Math.round(S.displayScore).toLocaleString();
+            setText(h.score, def.scoreText ? def.scoreText(S) : Math.round(S.displayScore).toLocaleString());
             const mult = S.comboMult;
-            h.comboMult.textContent = 'x' + mult.toFixed(1).replace('.0', '');
-            h.comboN.textContent = S.combo;
-            h.comboFill.style.width = (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%';
-            h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
-            h.acc.textContent = S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—';
-            h.tg.textContent = def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned;
-            h.intensity.style.width = (S.k * 100).toFixed(0) + '%';
+            setText(h.comboMult, 'x' + mult.toFixed(1).replace('.0', ''));
+            setText(h.comboN, S.combo);
+            setStyle(h.comboFill, 'width', (mult >= 4 ? 100 : (S.combo % 5) / 5 * 100) + '%');
+            if (h.combo.dataset.tier !== String(Math.min(6, Math.floor(S.combo / 5)))) {
+                h.combo.dataset.tier = String(Math.min(6, Math.floor(S.combo / 5)));
+            }
+            setText(h.acc, S.shots ? Math.max(0, Math.min(100, Math.round(S.shotHits / S.shots * 100))) + '%' : '—');
+            setText(h.tg, def.cat === 'boss' ? (S.data.defeated || 0) + ' / ' + (S.data.total || 0) : S.kills + ' / ' + S.spawned);
+            setStyle(h.intensity, 'width', (S.k * 100).toFixed(0) + '%');
             if (def.hud) {
                 const html = this._guard('hud', def.hud, def, S, this.lib, this.state);
                 const safeHtml = html === _GUARD_FAIL ? '' : (html || '');
-                if (safeHtml !== h._lastExtra) { h.extra.innerHTML = safeHtml; h._lastExtra = safeHtml; }
+                setHtml(h.extraLegacy, safeHtml);
             }
-            if (this._toastT > 0) { this._toastT -= dt; if (this._toastT <= 0) h.toast.classList.add('hidden'); }
-            if (this._countT > 0) { this._countT -= dt; if (this._countT <= 0) h.count.classList.add('hidden'); }
+            if (this._bannerT > 0) {
+                this._bannerT -= dt;
+                if (this._bannerT <= 0.28 && h.banner && !h.banner.classList.contains('mg-banner-out')) {
+                    h.banner.classList.remove('mg-banner-in');
+                    h.banner.classList.add('mg-banner-out');
+                }
+                if (this._bannerT <= 0 && h.banner) {
+                    h.banner.classList.add('hidden');
+                    h.banner.classList.remove('mg-banner-in', 'mg-banner-out');
+                }
+            }
+            if (this._countT > 0) {
+                this._countT -= dt;
+                if (this._countT <= 0) {
+                    h.count.classList.add('hidden');
+                    h.count.classList.remove('mg-count-go');
+                }
+            }
+            if (this._toastT > 0) {
+                this._toastT -= dt;
+                if (this._toastT <= 0) h.toast.classList.add('hidden');
+            }
+            if (this._toastT <= 0 && this._toastQueue.length > 0 && !this._isToastSuppressed()) {
+                const next = this._toastQueue.shift();
+                this._displayToast(next.text, next.color);
+            }
+        }
+
+        _isToastSuppressed() {
+            return this._bannerT > 0 || this.state === 'banner' || this.state === 'countdown' || this._countT > 0;
+        }
+
+        _showBanner(title, sub, color) {
+            if (!this.hud || !this.hud.banner) return;
+            const b = this.hud.banner;
+            if (this.hud.bannerTitle) {
+                this.hud.bannerTitle.textContent = title || '';
+                this.hud.bannerTitle.style.color = color || '';
+            }
+            if (this.hud.bannerSub) this.hud.bannerSub.textContent = sub || '';
+            b.classList.remove('hidden', 'mg-banner-out', 'mg-banner-in');
+            void b.offsetWidth;
+            b.classList.add('mg-banner-in');
+            this._bannerT = 1.4;
         }
 
         _showCountdown(text, color, hold) {
@@ -1290,13 +1443,24 @@
             const c = this.hud.count;
             c.textContent = text;
             c.style.color = color || '';
-            c.classList.remove('hidden', 'mg-pulse');
+            c.classList.remove('hidden', 'mg-pulse', 'mg-count-go');
             void c.offsetWidth;
             c.classList.add('mg-pulse');
             this._countT = hold ? 99 : 0.9;
         }
 
-        toast(text, color) {
+        _showGo() {
+            if (!this.hud) return;
+            const c = this.hud.count;
+            c.textContent = 'GO!';
+            c.style.color = '';
+            c.classList.remove('hidden', 'mg-pulse', 'mg-count-go');
+            void c.offsetWidth;
+            c.classList.add('mg-count-go');
+            this._countT = 0.7;
+        }
+
+        _displayToast(text, color) {
             if (!this.hud) return;
             const t = this.hud.toast;
             t.textContent = text;
@@ -1305,6 +1469,163 @@
             void t.offsetWidth;
             t.classList.add('mg-pulse');
             this._toastT = 1.6;
+        }
+
+        toast(text, color) {
+            if (!this.hud || !text) return;
+            if (this._isToastSuppressed()) {
+                const last = this._toastQueue[this._toastQueue.length - 1];
+                if (!last || last.text !== text) {
+                    if (this._toastQueue.length < 6) this._toastQueue.push({ text, color });
+                }
+                return;
+            }
+            this._displayToast(text, color);
+        }
+
+        /* --------------------------------------------- A1.7 bounds & A1.9 firstLook */
+        _applyMapBounds(S, def) {
+            const b = def && def.map && def.map.bounds;
+            if (!b || !BO.World || !Array.isArray(BO.World.colliders)) return;
+            const wallHMin = -50, wallHMax = 200, thick = 2.0;
+            const pushCol = (x1, z1, x2, z2) => {
+                BO.World.colliders.push({
+                    minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+                    minY: wallHMin, maxY: wallHMax,
+                    minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2),
+                    enemiesOnly: false, active: true, mgBound: true
+                });
+            };
+            if (Array.isArray(b.poly) && b.poly.length >= 3) {
+                for (let i = 0; i < b.poly.length; i++) {
+                    const [x1, z1] = b.poly[i];
+                    const [x2, z2] = b.poly[(i + 1) % b.poly.length];
+                    const len = Math.hypot(x2 - x1, z2 - z1);
+                    const steps = Math.max(1, Math.ceil(len / 1.5));
+                    for (let k = 0; k <= steps; k++) {
+                        const t = k / steps;
+                        const px = x1 + (x2 - x1) * t;
+                        const pz = z1 + (z2 - z1) * t;
+                        pushCol(px - 0.85, pz - 0.85, px + 0.85, pz + 0.85);
+                    }
+                }
+            } else if (typeof b.radius === 'number') {
+                const cx = b.cx || 0, cz = b.cz || 0, r = b.radius;
+                const segs = 24;
+                for (let i = 0; i < segs; i++) {
+                    const a = (i / segs) * TAU;
+                    const px = cx + Math.cos(a) * (r + thick * 0.5);
+                    const pz = cz + Math.sin(a) * (r + thick * 0.5);
+                    pushCol(px - thick * 0.6, pz - thick * 0.6, px + thick * 0.6, pz + thick * 0.6);
+                }
+            } else if (b.minX !== undefined && b.maxX !== undefined && b.minZ !== undefined && b.maxZ !== undefined) {
+                pushCol(b.minX - thick, b.minZ - thick, b.minX, b.maxZ + thick);
+                pushCol(b.maxX, b.minZ - thick, b.maxX + thick, b.maxZ + thick);
+                pushCol(b.minX - thick, b.minZ - thick, b.maxX + thick, b.minZ);
+                pushCol(b.minX - thick, b.maxZ, b.maxX + thick, b.maxZ + thick);
+            }
+        }
+
+        _pointInBounds(b, x, z, margin = 0.5) {
+            if (!b) return true;
+            if (Array.isArray(b.poly) && b.poly.length >= 3) {
+                let inside = false;
+                for (let i = 0, j = b.poly.length - 1; i < b.poly.length; j = i++) {
+                    const xi = b.poly[i][0], zi = b.poly[i][1];
+                    const xj = b.poly[j][0], zj = b.poly[j][1];
+                    if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) inside = !inside;
+                }
+                return inside;
+            }
+            if (typeof b.radius === 'number') {
+                const cx = b.cx || 0, cz = b.cz || 0;
+                return Math.hypot(x - cx, z - cz) <= b.radius + margin;
+            }
+            if (b.minX !== undefined && b.maxX !== undefined && b.minZ !== undefined && b.maxZ !== undefined) {
+                return x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
+            }
+            return true;
+        }
+
+        _updateBounds(S, def, P, dt) {
+            if (!def || !def.map || !P || def.rail || P.rideState) return;
+            const b = def.map.bounds;
+            const h = this.hud;
+            if (b) {
+                const inside = this._pointInBounds(b, P.pos.x, P.pos.z, 0.5);
+                if (inside) {
+                    S._oobTimer = 0;
+                    if (P.onGround && S._lastSafePos) S._lastSafePos.copy(P.pos);
+                    if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                    if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+                } else {
+                    S._oobTimer = (S._oobTimer || 0) + dt;
+                    if (S._oobTimer >= 1.0) {
+                        if (h && h.boundsVig) h.boundsVig.classList.add('on');
+                        if (h && h.boundsWarn) h.boundsWarn.classList.remove('hidden');
+                    }
+                    if (S._oobTimer >= 4.0) {
+                        S._oobTimer = 0;
+                        const sp = S._lastSafePos || def.map.spawn || { x: 0, y: 0.2, z: 0 };
+                        P.pos.set(sp.x, sp.y, sp.z);
+                        P.vel.set(0, 0, 0);
+                        if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                        if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+                        this.toast('RETURNED TO THE COURSE', '#fde68a');
+                    }
+                }
+            }
+            if (typeof def.map.killY === 'number' && P.pos.y < def.map.killY) {
+                S.falls = (S.falls || 0) + 1;
+                if (typeof def.onFall === 'function') {
+                    this._guard('onFall', def.onFall, def, S, this.lib);
+                } else {
+                    const sp = S._lastSafePos || def.map.spawn || { x: 0, y: 0.2, z: 0 };
+                    P.pos.set(sp.x, sp.y, sp.z);
+                    P.vel.set(0, 0, 0);
+                    this.flashScreen('rgba(239, 68, 68, 0.28)');
+                    this.toast('OUT OF BOUNDS — RESPAWNED', '#fca5a5');
+                }
+                S._oobTimer = 0;
+                if (h && h.boundsVig) h.boundsVig.classList.remove('on');
+                if (h && h.boundsWarn) h.boundsWarn.classList.add('hidden');
+            }
+        }
+
+        _initFirstLook(S, def) {
+            if (!def || !def.firstLook || !BO.Player) return;
+            const P = BO.Player;
+            const fl = def.firstLook;
+            let ty = P.yaw, tp = P.pitch || 0;
+            if (typeof fl === 'object' && fl !== null && fl.yaw !== undefined) {
+                ty = fl.yaw;
+                if (fl.pitch !== undefined) tp = fl.pitch;
+            } else {
+                const tx = Array.isArray(fl) ? fl[0] : fl.x;
+                const tyPos = Array.isArray(fl) ? fl[1] : (fl.y ?? 1.4);
+                const tz = Array.isArray(fl) ? fl[2] : fl.z;
+                if (tx !== undefined && tz !== undefined) {
+                    const eyeY = P.pos.y + (def.eyeHeight || 1.6);
+                    const dx = tx - P.pos.x, dy = tyPos - eyeY, dz = tz - P.pos.z;
+                    ty = Math.atan2(-dx, -dz);
+                    tp = Math.atan2(dy, Math.max(0.001, Math.hypot(dx, dz)));
+                }
+            }
+            S._firstLook = { startYaw: P.yaw, startPitch: P.pitch || 0, targetYaw: ty, targetPitch: tp, t: 0, dur: 0.3 };
+        }
+
+        _updateFirstLook(S, P, dt) {
+            const fl = S && S._firstLook;
+            if (!fl || !P) return;
+            fl.t += dt;
+            const u = Math.min(1, fl.t / fl.dur);
+            const e = 1 - Math.pow(1 - u, 3);
+            let dy = (fl.targetYaw - fl.startYaw) % TAU;
+            if (dy > Math.PI) dy -= TAU;
+            if (dy < -Math.PI) dy += TAU;
+            P.yaw = fl.startYaw + dy * e;
+            P.pitch = fl.startPitch + (fl.targetPitch - fl.startPitch) * e;
+            if (u >= 1) S._firstLook = null;
         }
 
         flashScreen(color) {

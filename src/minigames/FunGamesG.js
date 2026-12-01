@@ -669,16 +669,35 @@
             sx = W / 2 + (dx / mag) * W;
             sy = H / 2 + (dy / mag) * H;
         }
-        const padX = 88, padTop = 128, padBot = 92;
-        const clampedX = Math.max(padX, Math.min(W - padX, sx));
-        const clampedY = Math.max(padTop, Math.min(H - padBot, sy));
+        const padX = 96, padTop = 128, padBot = 120;
+        let clampedX = Math.max(padX, Math.min(W - padX, sx));
+        let clampedY = Math.max(padTop, Math.min(H - padBot, sy));
         const offScreen = behind || sx < padX || sx > W - padX || sy < padTop || sy > H - padBot;
+
+        // Keep edge pointers outside the central 30%x30% crosshair safe zone (+ half pill extents)
+        const halfW = 78, halfH = 16;
+        const szL = W * 0.35 - halfW - 6;
+        const szR = W * 0.65 + halfW + 6;
+        const szT = H * 0.35 - halfH - 6;
+        const szB = H * 0.65 + halfH + 6;
+        if (clampedX > szL && clampedX < szR && clampedY > szT && clampedY < szB) {
+            const dL = clampedX - szL, dR = szR - clampedX;
+            const dT = clampedY - szT, dB = szB - clampedY;
+            const minD = Math.min(dL, dR, dT, dB);
+            if (minD === dT && szT >= padTop) clampedY = szT;
+            else if (minD === dB && szB <= H - padBot) clampedY = szB;
+            else if (minD === dL) clampedX = Math.max(padX, szL);
+            else clampedX = Math.min(W - padX, szR);
+        }
 
         const dx = sx - W / 2, dy = sy - H / 2;
         const ang = Math.atan2(dy, dx);
         const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
         const arrow = offScreen ? arrows[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8] : '◎';
-        return `<div style="position:fixed;left:${Math.round(clampedX)}px;top:${Math.round(clampedY)}px;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;background:rgba(6,10,22,0.88);border:2px solid ${color};color:${color};font:900 11px var(--font-mono);letter-spacing:1px;white-space:nowrap;box-shadow:0 0 14px ${color}66;pointer-events:none;z-index:34;">${arrow} ${label} • ${dist}m</div>`;
+        return {
+            x: Math.round(clampedX), y: Math.round(clampedY),
+            html: (x, y) => `<div style="position:fixed;left:${Math.round(x)}px;top:${Math.round(y)}px;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;background:rgba(6,10,22,0.88);border:2px solid ${color};color:${color};font:900 11px var(--font-mono);letter-spacing:1px;white-space:nowrap;box-shadow:0 0 14px ${color}66;pointer-events:none;z-index:34;">${arrow} ${label} • ${dist}m</div>`
+        };
     }
 
     MG.register({
@@ -1181,47 +1200,58 @@
             if (D.o2 <= 0) MG.finish('STATION HELIOS-9 DECOMPRESSED (0% O2)', { color: '#f87171' });
             else if (!P.alive) MG.finish('LOST IN ORBITAL EVA', { color: '#f87171' });
         },
-        hud(S) {
+        hud(S, lib) {
             const D = S.data, P = BO.Player, cam = BO.App && BO.App.worldCamera;
             const step1Done = D.welds >= 4;
             const coresLeft = D.totalCores - D.coresDestroyed;
 
-            // Crystal-clear 2-Step Objective Banner
-            const objBanner = `<div style="width:100%;max-width:640px;padding:7px 14px;border-radius:10px;background:rgba(6,10,22,0.92);border:2px solid ${step1Done ? '#f43f5e' : '#38bdf8'};box-shadow:0 0 22px rgba(6,182,212,0.28);text-align:center;">
-                <div style="font:900 12px var(--font-ui);letter-spacing:1.4px;color:${step1Done ? '#4ade80' : '#fde047'};">${step1Done ? '✅' : '▶'} STEP 1: FLY TO RED HULL BREACHES & HOLD [LMB / E] TO WELD SEAL (${D.welds} / 4)</div>
-                <div style="font:900 12px var(--font-ui);letter-spacing:1.4px;margin-top:3px;color:${step1Done ? '#fda4af' : 'rgba(203,213,225,0.48)'};">${step1Done ? '▶' : '⏳'} STEP 2: DESTROY THE VOID-CARRIER REACTOR CORES (${D.coresDestroyed} / 3)</div>
+            // Compact Objective Bar in bottom-chips region
+            const objBanner = `<div class="fun-panel" style="border-color:${step1Done ? '#f43f5e' : '#38bdf8'};">
+                <div class="mgx-chip mgx-hot" style="color:${step1Done ? '#4ade80' : '#fde047'};">${step1Done ? '✅' : '▶'} WELD BREACHES <b>${D.welds}/4</b></div>
+                <div class="mgx-chip" style="color:${step1Done ? '#fda4af' : '#cbd5e1'};">${step1Done ? '▶' : '⏳'} CARRIER CORES <b>${D.coresDestroyed}/3</b></div>
             </div>`;
 
-            // Live Circular Weld Progress Ring when sealing a breach or prompt when near one!
-            let weldOverlay = '';
+            // Weld progress / prompt chip inside bottom-chips region
+            let weldChip = '';
             if (D.activeWeld) {
                 const pct = Math.round(D.activeWeld.progress * 100);
-                const deg = Math.round(D.activeWeld.progress * 360);
-                weldOverlay = `<div style="position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:36;">
-                    <div style="width:74px;height:74px;border-radius:50%;background:conic-gradient(#22d3ee ${deg}deg, rgba(15,23,42,0.8) 0);display:grid;place-items:center;box-shadow:0 0 24px rgba(34,211,238,0.65);">
-                        <div style="width:56px;height:56px;border-radius:50%;background:#060a16;display:grid;place-items:center;font:900 16px var(--font-mono);color:#67e8f9;">${pct}%</div>
-                    </div>
-                    <div style="padding:3px 10px;border-radius:999px;background:rgba(6,10,22,0.9);border:1px solid #38bdf8;font:900 11px var(--font-ui);letter-spacing:1.4px;color:#fde047;">🔥 SEALING BREACH ${D.activeWeld.id}... ${pct}%</div>
-                </div>`;
+                weldChip = `<div class="mgx-chip mgx-hot">🔥 WELDING BREACH ${D.activeWeld.id} <b>${pct}%</b></div>`;
             } else {
                 for (const br of D.breaches) {
                     if (br.ruptured && P.pos.distanceTo(br.pos) < 5.2) {
-                        weldOverlay = `<div style="position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);padding:6px 14px;border-radius:999px;background:rgba(6,10,22,0.92);border:2px solid #fde047;font:900 12px var(--font-ui);letter-spacing:1.4px;color:#fde047;box-shadow:0 0 18px rgba(250,204,21,0.45);z-index:36;">🔧 HOLD [LMB] OR [E] TO WELD BREACH ${br.id} (+20% O2)</div>`;
+                        weldChip = `<div class="mgx-chip mgx-hot">🔧 HOLD [LMB / E] TO WELD BREACH ${br.id} (+20% O2)</div>`;
                         break;
                     }
                 }
             }
 
-            // Directional HUD Screen-Edge / Radar Pointers with live metre distances
+            // Directional HUD Screen-Edge / Radar Pointers pushed outside safe zone & de-overlapped
             let pointers = '';
             if (cam) {
+                const W = window.innerWidth, H = window.innerHeight;
+                const rawPtrs = [];
                 for (const br of D.breaches) {
-                    if (br.ruptured) pointers += projectEdgePointer(cam, br.pos.clone().add(V(0, 1.5, 0)), `BREACH ${br.id}`, '#f87171');
+                    if (br.ruptured) rawPtrs.push(projectEdgePointer(cam, br.pos.clone().add(V(0, 1.5, 0)), `BREACH ${br.id}`, '#f87171'));
                 }
                 if (D.carrier && !D.carrierDown) {
                     for (const c of D.carrier.cores) {
-                        if (c.tgt.alive) pointers += projectEdgePointer(cam, c.tgt.basePos, c.name, '#fb7185');
+                        if (c.tgt.alive) rawPtrs.push(projectEdgePointer(cam, c.tgt.basePos, c.name, '#fb7185'));
                     }
+                }
+                const placed = [];
+                for (const p of rawPtrs) {
+                    let px = p.x, py = p.y;
+                    for (let tries = 0; tries < 8; tries++) {
+                        const hit = placed.find((q) => Math.abs(q.x - px) < 154 && Math.abs(q.y - py) < 32);
+                        if (!hit) break;
+                        const nextUp = hit.y - 34;
+                        const nextDn = hit.y + 34;
+                        if (py < H * 0.5 && nextUp >= 128) py = nextUp;
+                        else if (nextDn <= H - 120) py = nextDn;
+                        else py = Math.max(128, nextUp);
+                    }
+                    placed.push({ x: px, y: py });
+                    pointers += p.html(px, py);
                 }
             }
 
@@ -1230,7 +1260,7 @@
             if (D.carrier && !D.carrierDown) {
                 const hpSum = D.carrier.cores.reduce((acc, c) => acc + (c.tgt.alive ? c.tgt.hp : 0), 0);
                 const maxSum = D.carrier.cores.reduce((acc, c) => acc + c.maxHp, 0);
-                bossBar = `<div class="fun-panel" style="margin-top:4px;"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>🛸 VOID-CARRIER REACTOR CORES (${coresLeft} LEFT)</span><b>${Math.max(0, Math.round(hpSum))} / ${maxSum}</b></div><div class="fun-bar"><i style="width:${Math.max(0, Math.round(hpSum / maxSum * 100))}%;background:linear-gradient(90deg,#06b6d4,#f43f5e)"></i></div></div></div>`;
+                bossBar = `<div class="fun-panel"><div class="fun-bar-wrap"><div class="fun-bar-lbl"><span>🛸 VOID-CARRIER REACTOR CORES (${coresLeft} LEFT)</span><b>${Math.max(0, Math.round(hpSum))} / ${maxSum}</b></div><div class="fun-bar"><i style="width:${Math.max(0, Math.round(hpSum / maxSum * 100))}%;background:linear-gradient(90deg,#06b6d4,#f43f5e)"></i></div></div></div>`;
             }
 
             return `${objBanner}
@@ -1239,8 +1269,9 @@
                 <div class="mgx-chip">🚀 EVA FUEL <b>${Math.round(D.evaFuel)}%</b></div>
                 <div class="mgx-chip">🔧 SEALED <b>${D.welds}/4</b></div>
                 <div class="mgx-chip">👾 DRONES <b>${D.droneKills}</b></div>
+                ${weldChip}
             </div>
-            ${bossBar}${weldOverlay}${pointers}`;
+            ${bossBar}${pointers}`;
         },
         result(S) {
             const D = S.data, stars = this.stars.filter((th) => S.score >= th).length;

@@ -587,7 +587,8 @@
             atmosphere: { skyTop: 0x020617, skyBottom: 0x1e293b, fogColor: 0x111827, fogDensity: 0.012, sunColor: 0xc7d2fe, sunIntensity: 0.25, sunPos: [20, 60, 30], hemiSky: 0xfff1d6, hemiGround: 0x3b2f2a, hemiIntensity: 1.05, moon: true },
             skybox: 'skybox-night.png',
             boxes: [B(0, -0.5, -18, 90, 1, 90, 'concrete')],
-            spawn: { x: 0, y: 0, z: 6, yaw: 0 }
+            spawn: { x: 0, y: 0, z: 6, yaw: 0 },
+            bounds: { minX: -28, maxX: 28, minZ: -44, maxZ: 14 }
         },
         keys: [['WASD', 'Move room to room'], ['LMB', 'Shoot'], ['Q', 'Flashbang Breach (3)'], ['R', 'Retry from results']],
         build(S) {
